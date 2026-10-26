@@ -64,7 +64,8 @@
       "additionalProperties": false,
       "properties": {
         "pageSize": { "type": "integer", "minimum": 8, "maximum": 8192, "description": "Maximum page width and height in pixels (default 2048)." },
-        "dilate": { "type": "integer", "minimum": 0, "maximum": 8, "description": "Passes of alpha-edge colour dilation into transparent texels (default 2)." }
+        "dilate": { "type": "integer", "minimum": 0, "maximum": 8, "description": "Passes of alpha-edge colour dilation into transparent texels (default 2)." },
+        "edgeMargin": { "type": "integer", "minimum": 0, "maximum": 64, "description": "Fewest texels between an opaque texel and the frame's edge; post.mjs fails naming the clip and frame when a silhouette comes closer, i.e. when it was cut off by the cell (default 0: not checked)." }
       }
     },
     "model": {

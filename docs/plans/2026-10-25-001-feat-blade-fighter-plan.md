@@ -115,7 +115,7 @@ flowchart LR
 
 ## Implementation Units
 
-- [ ] **Unit 1: Kit tool message and blade profile with first clips**
+- [x] **Unit 1: Kit tool message and blade profile with first clips**
 
 **Goal:** Clarify the same-basename pin error, add the blade profile with the generated sword and neon retexture, and render idle and walk in both accents.
 

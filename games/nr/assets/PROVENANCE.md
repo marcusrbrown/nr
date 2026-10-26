@@ -80,6 +80,40 @@ Actions used by the enemies, by file: `UAL1_Standard.glb` for `Idle_Loop`, `Walk
 Hair for the grunt: `Hair_Long.gltf`, `.bin` (`27e2c63e8f98...`, full digests in `kits.json`). Colours, proportions and
 attachments are the profiles', drafted by the implementing agent and open to the owner's tuning.
 
+## atlases/blade.png, blade-n.png, blade.json
+
+The blade fighter's atlas: rendered by `tools/render/render-all.sh blade` from `tools/render/recipes/blade.json` and
+`tools/render/profiles/blade.json` under Blender 4.5.15 (build `5afeabba6097`, `scripts/deps.lock`), installed with
+`INSTALL=games/nr/assets/atlases INSTALL_SKIP=blade-p2-n.png`. The manifest `blade.json` records the recipe, profile and per-frame
+payload hashes. This is player 1's colour sheet (accents `#ff2bd6`).
+
+| Input | sha256 |
+| --- | --- |
+| `tools/render/recipes/blade.json` | `918fa67bec6a6bc635ce63bc3cfe675dcb56caab4c47fb535f881d92ddb45226` |
+| `tools/render/profiles/blade.json` | `f82702f95e904cc321cfe6af4a411bccaf0128c7cc27e3a8eb267d1bcdc79c10` |
+| `atlases/blade.png` | `c4e61474bb0a6222a38ead263036a57dc8ce7f8f93b1b38ed6fd08628d87650f` |
+| `atlases/blade-n.png` | `d2b5fd05ffa88da9d1cb88e4df655c1708ae15293e0f3edc26ec8bc8de8d6e99` |
+| `atlases/blade.json` | `94c991a90d6dca2430ed3a0bd2aa38fb9769f0837fcd777b3a361c109b1ae82d` |
+
+Clips so far: idle (`Sword_Idle`) and walk (`Walk_Loop`), 16 frames of 272x216 on one 1904x648 page per sheet. The body is the Universal
+Base Characters `Superhero_Female_FullBody` with `Hair_Buns` and `Eyebrows_Female` (the head-bone variant, the one the male hair uses);
+the neon retexture, the hip skirt, bracer, pauldron and knee guards are the profile's, drafted by the implementing agent and open to the
+owner's tuning. The sword is generated, not from a kit: a hilt, pommel, guard, blade and tip, five primitives skinned to `hand_r`, the hand
+that holds it in the kit's `Sword_*` actions (`docs/evidence/combat-slice/clip-audit.md`, "Sword hand"), so it is in her hand in every clip.
+
+## atlases/blade-p2.png, blade-p2.json
+
+Player 2's colour sheet: `tools/render/render-all.sh blade-p2` from `tools/render/recipes/blade-p2.json`, which pins the same profile and
+overrides `hair`, `trim` and `glove` with the HUD's cyan (`#1fe8ff`) and the blade with `#c4f6ff` (`model.paletteOverride`), installed with
+`INSTALL_SKIP=blade-p2-n.png`. The frames, clips, pivots, alpha and the normal sheet are the blade atlas's (`tools/render/tests/blade-profile.mjs`
+compares every texel); the game loads this colour sheet over `blade-n.png`.
+
+| Input | sha256 |
+| --- | --- |
+| `tools/render/recipes/blade-p2.json` | `95870d18efbf98ddafb72e3331ee8198b40aa6d36169526f902d187615df6ef1` |
+| `atlases/blade-p2.png` | `8a600e44dda42338998a8118cece0e9e7d7fb0720336e3b1e381f07b5ef58fad` |
+| `atlases/blade-p2.json` | `435c5e8481bebac0e4fae4e92ea61a6180d9ed8635493e008d4c8e1fcc619fc7` |
+
 ## Kits
 
 Models and animation by Quaternius, CC0 1.0 Universal (public domain dedication,
@@ -91,6 +125,9 @@ and any file whose sha256 differs from `tools/render/kits.json`. The rendered sp
 | --- | --- | --- | --- |
 | Universal Base Characters [Standard] | https://quaternius.com/packs/universalbasecharacters.html (download: https://quaternius.itch.io/universal-base-characters) | `Superhero_Male_FullBody.gltf`, `.bin` | `e7fcea214ecf...` (gltf), `459003f97458...` (bin); full digests in `kits.json` |
 | | | `Hair_SimpleParted.gltf`, `.bin` | `fe0f354d7f95...`, `ecd7c81959f3...` |
+| | | `Superhero_Female_FullBody.gltf`, `.bin` (the blade fighter's body) | `adedf28000a0...`, `3a8220a485b3...` |
+| | | `Hair_Buns.gltf`, `.bin` | `cbdd6f509ec8...`, `811606cc84f0...` |
+| | | `Eyebrows_Female.gltf`, `.bin` | `ec294eb3dbe1...`, `7a450832ca27...` |
 | | | licence `License_Standard.txt` | `0f4beaf0fe360a7732e58bbe3dbf60a2422367fbea60cb9ea4add968f383268e` |
 | Universal Animation Library [Standard] | https://quaternius.com/packs/universalanimationlibrary.html (download: https://quaternius.itch.io/universal-animation-library) | `UAL1_Standard.glb` | `69591853d817...`; full digest in `kits.json` |
 | | | licence `License.txt` | `6d01f55c6e4c49a2c9963e147e561945ae2c83958c8ca667d90a6bffdbfac061` |

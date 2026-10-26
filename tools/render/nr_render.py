@@ -474,8 +474,12 @@ class KitFigure:
             self.paint_flat(o, body_cfg["extras"][name])
         for hair in models.get("hair", []):
             self.meshes.append(self.add_hair(kit_path(hair), hair))
+        self.unfitted = []  # attachments with "fit": false (a held weapon) stay out of the standing-height fit
         for att in profile.get("attachments", []):
-            self.meshes.append(self.add_attachment(att))
+            obj = self.add_attachment(att)
+            self.meshes.append(obj)
+            if att.get("fit", True) is False:
+                self.unfitted.append(obj)
 
         ad = self.arm.animation_data or self.arm.animation_data_create()
         for track in list(ad.nla_tracks):
@@ -607,10 +611,12 @@ class KitFigure:
                 self.arm.pose.bones[n].scale = (f, f, f)
         bpy.context.view_layer.update()
 
-    def points(self) -> np.ndarray:
+    def points(self, fitted_only: bool = False) -> np.ndarray:
         deps = bpy.context.evaluated_depsgraph_get()
         out = []
         for obj in self.meshes:
+            if fitted_only and obj in self.unfitted:
+                continue
             ev = obj.evaluated_get(deps)
             mesh = ev.to_mesh()
             try:
@@ -623,7 +629,7 @@ class KitFigure:
         return np.vstack(out)
 
     def projected_px(self) -> tuple[float, float]:
-        ys = [world_to_camera_view(self.scene, self.cam, Vector(p)).y for p in self.points()]
+        ys = [world_to_camera_view(self.scene, self.cam, Vector(p)).y for p in self.points(fitted_only=True)]
         return (min(ys) * self.cell["height"], max(ys) * self.cell["height"])
 
     def anchor_world(self, anchor: str) -> Vector:
@@ -664,7 +670,7 @@ class KitFigure:
             k = body["standingHeightPx"] / (hi - lo)
             self.root.scale = Vector([c * k for c in self.root.scale])
             self.place(0.0)
-        zs = self.points()[:, 2]
+        zs = self.points(fitted_only=True)[:, 2]
         self.base_z = -float(zs.min())
         self.place(0.0)
         lo, hi = self.projected_px()

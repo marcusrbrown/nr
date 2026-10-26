@@ -263,6 +263,10 @@
           },
           "color": {
             "type": "string"
+          },
+          "fit": {
+            "type": "boolean",
+            "description": "False keeps the attachment out of the standing-height fit (a held weapon must not shrink the figure). Default true."
           }
         }
       }

@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 1,
+  "name": "blade-p2",
+  "blender": {
+    "version": "4.5.15",
+    "buildHash": "5afeabba6097"
+  },
+  "cell": {
+    "width": 272,
+    "height": 216
+  },
+  "supersample": 4,
+  "camera": {
+    "projection": "orthographic",
+    "elevationDeg": 20,
+    "azimuthDeg": 0,
+    "distance": 10,
+    "target": [
+      0,
+      0.47027770,
+      1.29207985
+    ],
+    "orthoHeight": 3.375,
+    "pivotWorld": [
+      0,
+      0,
+      0
+    ]
+  },
+  "render": {
+    "seed": 1,
+    "samples": 1
+  },
+  "atlas": {
+    "pageSize": 2048,
+    "dilate": 2,
+    "edgeMargin": 3
+  },
+  "model": {
+    "profile": "../profiles/blade.json",
+    "profileSha256": "f82702f95e904cc321cfe6af4a411bccaf0128c7cc27e3a8eb267d1bcdc79c10",
+    "paletteOverride": {
+      "hair": "#1fe8ff",
+      "trim": "#1fe8ff",
+      "glove": "#1fe8ff",
+      "blade": "#c4f6ff"
+    }
+  },
+  "slots": [
+    {
+      "id": "idle",
+      "clip": "idle",
+      "frames": 8,
+      "facing": "east",
+      "ms": 210,
+      "loop": true
+    },
+    {
+      "id": "walk",
+      "clip": "walk",
+      "frames": 8,
+      "facing": "east",
+      "ms": 120,
+      "loop": true
+    }
+  ]
+}

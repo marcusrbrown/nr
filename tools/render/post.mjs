@@ -187,6 +187,18 @@ export function downsampleColour(src, cw, ch, ss) {
   return out;
 }
 
+/** The smallest distance in texels from an opaque texel of a colour cell to the cell's edge (0 when one touches it); the cell's size when nothing is opaque. */
+export function edgeGap(colour, cw, ch) {
+  let lo = cw, hi = -1, top = ch, bottom = -1;
+  for (let y = 0; y < ch; y++) {
+    for (let x = 0; x < cw; x++) {
+      if (colour[(y * cw + x) * 4 + 3] !== 255) continue;
+      lo = Math.min(lo, x); hi = Math.max(hi, x); top = Math.min(top, y); bottom = Math.max(bottom, y);
+    }
+  }
+  return hi < 0 ? Math.max(cw, ch) : Math.min(lo, top, cw - 1 - hi, ch - 1 - bottom);
+}
+
 /** Normal downsample of one frame: unit vectors of the opaque sub-pixels are averaged and renormalised. */
 export function downsampleNormal(src, cw, ch, ss) {
   const out = new Uint8Array(cw * ch * 4);
@@ -300,6 +312,7 @@ export function postProcess({ recipePath, rawDir, outDir }) {
 
   const pageSize = recipe.atlas?.pageSize ?? 2048;
   const passes = recipe.atlas?.dilate ?? 2;
+  const edgeMargin = recipe.atlas?.edgeMargin ?? 0;
   const { placements, pages } = layoutFrames(done.frames.length, cw, ch, pageSize);
   const sheets = pages.map((p) => ({
     colour: new Uint8Array(p.width * p.height * 4),
@@ -319,6 +332,10 @@ export function postProcess({ recipePath, rawDir, outDir }) {
     };
     const colour = downsampleColour(read('albedo', f.albedoSha256), cw, ch, ss);
     const normal = downsampleNormal(read('normal', f.normalSha256), cw, ch, ss);
+    if (edgeMargin > 0) {
+      const gap = edgeGap(colour, cw, ch);
+      if (gap < edgeMargin) throw new PostError(`frame ${f.index} (${f.clip} ${f.clipFrame}): the silhouette comes within ${gap} px of the cell edge, ${edgeMargin} px are required (the cell is ${cw}x${ch}; widen it in the recipe)`);
+    }
     const opaque = dilatePair(colour, normal, cw, ch, passes);
     for (let i = 0; i < cw * ch; i++) normal[i * 4 + 3] = colour[i * 4 + 3];
     const at = placements[f.index];
