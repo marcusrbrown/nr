@@ -6,12 +6,16 @@
 //
 //   <out>/<name>.png     colour sheet (page 0; page k is <name>.<k>.png)
 //   <out>/<name>-n.png   normal sheet, same layout as the colour sheet, OpenGL green-up
+//   <out>/<name>-glow.png  glow mask (recipe render.glow only): white where a glow object (the blade) is visible, black on every
+//                        other opaque texel, alpha the colour sheet's, no dilation; page k is <name>.<k>-glow.png
 //   <out>/<name>.json    manifest: frame rects, pivots, durations, clips, sha256 of recipe, inputs and outputs
 //
 // Colour: nearest downsample (the centre sub-pixel of each supersample block, alpha cut to 0 or 255), then alpha-edge
 // dilation: transparent texels beside opaque ones take a neighbour's colour (alpha stays 0).
 // Normal: the opaque sub-pixels' vectors are averaged and renormalised, never averaged as colours; alpha and dilation
 // are the colour sheet's.
+// Glow: the colour sheet's nearest downsample of the mask pass, so a texel is white or black exactly where the colour sheet's
+// texel is the blade or not; transparent texels stay (0, 0, 0, 0).
 //
 // The pixel hashes (`pixelsSha256`) are the reproducibility currency: the sha256 of the raw RGBA bytes of a sheet, which
 // does not depend on the deflate implementation. `sha256` is the PNG file's.
@@ -187,6 +191,18 @@ export function downsampleColour(src, cw, ch, ss) {
   return out;
 }
 
+/** The smallest distance in texels from an opaque texel of a colour cell to the cell's edge (0 when one touches it); the cell's size when nothing is opaque. */
+export function edgeGap(colour, cw, ch) {
+  let lo = cw, hi = -1, top = ch, bottom = -1;
+  for (let y = 0; y < ch; y++) {
+    for (let x = 0; x < cw; x++) {
+      if (colour[(y * cw + x) * 4 + 3] !== 255) continue;
+      lo = Math.min(lo, x); hi = Math.max(hi, x); top = Math.min(top, y); bottom = Math.max(bottom, y);
+    }
+  }
+  return hi < 0 ? Math.max(cw, ch) : Math.min(lo, top, cw - 1 - hi, ch - 1 - bottom);
+}
+
 /** Normal downsample of one frame: unit vectors of the opaque sub-pixels are averaged and renormalised. */
 export function downsampleNormal(src, cw, ch, ss) {
   const out = new Uint8Array(cw * ch * 4);
@@ -276,7 +292,8 @@ const blit = (page, pw, cell, cw, ch, x0, y0) => {
 
 // ── the run ────────────────────────────────────────────────────────────────────────────────────────────────────
 
-const pagePng = (name, role, k) => `${name}${k === 0 ? '' : `.${k}`}${role === 'normal' ? '-n' : ''}.png`;
+const ROLE_SUFFIX = { colour: '', normal: '-n', glow: '-glow' };
+const pagePng = (name, role, k) => `${name}${k === 0 ? '' : `.${k}`}${ROLE_SUFFIX[role]}.png`;
 
 /**
  * Turn a raw render directory into the sheets and manifest in outDir. The raw directory must carry the sentinel
@@ -300,10 +317,14 @@ export function postProcess({ recipePath, rawDir, outDir }) {
 
   const pageSize = recipe.atlas?.pageSize ?? 2048;
   const passes = recipe.atlas?.dilate ?? 2;
+  const edgeMargin = recipe.atlas?.edgeMargin ?? 0;
+  const glow = recipe.render.glow === true;
+  const roles = glow ? ['colour', 'normal', 'glow'] : ['colour', 'normal'];
   const { placements, pages } = layoutFrames(done.frames.length, cw, ch, pageSize);
   const sheets = pages.map((p) => ({
     colour: new Uint8Array(p.width * p.height * 4),
     normal: Uint8Array.from({ length: p.width * p.height * 4 }, (_, i) => (i % 4 === 0 || i % 4 === 1 ? 128 : i % 4 === 2 ? 255 : 0)),
+    ...(glow ? { glow: new Uint8Array(p.width * p.height * 4) } : {}),
   }));
 
   const slotById = new Map(recipe.slots.map((s) => [s.id, s]));
@@ -319,11 +340,24 @@ export function postProcess({ recipePath, rawDir, outDir }) {
     };
     const colour = downsampleColour(read('albedo', f.albedoSha256), cw, ch, ss);
     const normal = downsampleNormal(read('normal', f.normalSha256), cw, ch, ss);
+    if (edgeMargin > 0) {
+      const gap = edgeGap(colour, cw, ch);
+      if (gap < edgeMargin) throw new PostError(`frame ${f.index} (${f.clip} ${f.clipFrame}): the silhouette comes within ${gap} px of the cell edge, ${edgeMargin} px are required (the cell is ${cw}x${ch}; widen it in the recipe)`);
+    }
+    let mask = null;
+    if (glow) {
+      if (!f.glowSha256) throw new PostError(`${rawDir}: the recipe asks for a glow mask but done.json has no glowSha256 for frame ${f.index}`);
+      mask = downsampleColour(read('glow', f.glowSha256), cw, ch, ss);
+      for (let i = 0; i < cw * ch; i++) {
+        if (mask[i * 4 + 3] !== colour[i * 4 + 3]) throw new PostError(`frame ${f.index} (${f.slot} ${f.clipFrame}): the glow pass covers texel (${i % cw}, ${Math.floor(i / cw)}) differently from the albedo pass (alpha ${mask[i * 4 + 3]} against ${colour[i * 4 + 3]})`);
+      }
+    }
     const opaque = dilatePair(colour, normal, cw, ch, passes);
     for (let i = 0; i < cw * ch; i++) normal[i * 4 + 3] = colour[i * 4 + 3];
     const at = placements[f.index];
     blit(sheets[at.page].colour, pages[at.page].width, colour, cw, ch, at.x, at.y);
     blit(sheets[at.page].normal, pages[at.page].width, normal, cw, ch, at.x, at.y);
+    if (glow) blit(sheets[at.page].glow, pages[at.page].width, mask, cw, ch, at.x, at.y);
     const slot = slotById.get(f.slot);
     frames.push({
       index: f.index,
@@ -349,13 +383,13 @@ export function postProcess({ recipePath, rawDir, outDir }) {
   mkdirSync(stage, { recursive: true });
   const pageRecords = pages.map((p, k) => {
     const files = {};
-    for (const role of ['colour', 'normal']) {
+    for (const role of roles) {
       const png = encodePng(p.width, p.height, sheets[k][role]);
       const file = pagePng(name, role, k);
       writeFileSync(join(stage, file), png);
       files[role] = { file, sha256: sha256(png), pixelsSha256: sha256(sheets[k][role]) };
     }
-    return { index: k, width: p.width, height: p.height, colour: files.colour, normal: files.normal };
+    return { index: k, width: p.width, height: p.height, colour: files.colour, normal: files.normal, ...(glow ? { glow: files.glow } : {}) };
   });
 
   verifyLayout({ frames, pages: pageRecords }, stage);
@@ -369,7 +403,7 @@ export function postProcess({ recipePath, rawDir, outDir }) {
     blender: done.blender,
     recipe: { sha256: sha256(recipeBytes) },
     ...(done.profile ? { profile: { id: done.profile.id, sha256: done.profile.sha256, kitFiles: done.profile.kitFiles } } : {}),
-    inputs: done.frames.map((f) => ({ index: f.index, albedoSha256: f.albedoSha256, normalSha256: f.normalSha256 })),
+    inputs: done.frames.map((f) => ({ index: f.index, albedoSha256: f.albedoSha256, normalSha256: f.normalSha256, ...(glow ? { glowSha256: f.glowSha256 } : {}) })),
     pages: pageRecords,
     frames,
     clips,
@@ -390,6 +424,10 @@ export function verifyLayout(manifest, dir) {
     };
     const c = dim('colour'), n = dim('normal');
     if (c[0] !== n[0] || c[1] !== n[1]) throw new PostError(`page ${pg.index}: colour sheet ${c.join('x')} and normal sheet ${n.join('x')} differ`);
+    if (pg.glow) {
+      const g = dim('glow');
+      if (c[0] !== g[0] || c[1] !== g[1]) throw new PostError(`page ${pg.index}: colour sheet ${c.join('x')} and glow sheet ${g.join('x')} differ`);
+    }
     if (c[0] !== pg.width || c[1] !== pg.height) throw new PostError(`page ${pg.index}: sheet ${c.join('x')} differs from the manifest ${pg.width}x${pg.height}`);
   }
   for (const f of manifest.frames) {
@@ -409,16 +447,29 @@ export function verifyLayout(manifest, dir) {
  * naming the frame and the first texel that differs.
  */
 export function verifyRects(manifest, dir) {
-  const sheets = manifest.pages.map((pg) => ({ colour: decodePng(readFileSync(join(dir, pg.colour.file))), normal: decodePng(readFileSync(join(dir, pg.normal.file))) }));
+  const sheets = manifest.pages.map((pg) => ({
+    colour: decodePng(readFileSync(join(dir, pg.colour.file))),
+    normal: decodePng(readFileSync(join(dir, pg.normal.file))),
+    glow: pg.glow ? decodePng(readFileSync(join(dir, pg.glow.file))) : null,
+  }));
   for (const f of manifest.frames) {
-    const { colour, normal } = sheets[f.page];
+    const { colour, normal, glow } = sheets[f.page];
     const label = `frame ${f.index} (${f.clip} ${f.clipFrame})`;
-    let opaqueColour = 0, opaqueNormal = 0;
+    let opaqueColour = 0, opaqueNormal = 0, opaqueGlow = 0;
     for (let y = 0; y < f.rect.h; y++) {
       for (let x = 0; x < f.rect.w; x++) {
         const o = ((f.rect.y + y) * colour.width + f.rect.x + x) * 4 + 3;
         if (colour.data[o] !== normal.data[o]) {
           throw new PostError(`${label}: the normal sheet's rect differs from the colour sheet's at texel (${x}, ${y}): alpha ${normal.data[o]} against ${colour.data[o]}`);
+        }
+        if (glow) {
+          if (colour.data[o] !== glow.data[o]) {
+            throw new PostError(`${label}: the glow sheet's rect differs from the colour sheet's at texel (${x}, ${y}): alpha ${glow.data[o]} against ${colour.data[o]}`);
+          }
+          if (glow.data[o] === 0 && (glow.data[o - 3] | glow.data[o - 2] | glow.data[o - 1]) !== 0) {
+            throw new PostError(`${label}: the glow sheet is lit at texel (${x}, ${y}) outside the colour sheet's opaque texels`);
+          }
+          if (glow.data[o] === 255 && glow.data[o - 3] !== 0) opaqueGlow++;
         }
         if (colour.data[o] === 255) opaqueColour++;
         if (normal.data[o] === 255) opaqueNormal++;
@@ -427,6 +478,7 @@ export function verifyRects(manifest, dir) {
     if (f.empty ? opaqueColour + opaqueNormal > 0 : opaqueColour === 0 || opaqueNormal === 0) {
       throw new PostError(`${label}: marked ${f.empty ? 'empty' : 'visible'} but its rect holds ${opaqueColour} opaque colour and ${opaqueNormal} opaque normal texels`);
     }
+    if (f.empty && opaqueGlow > 0) throw new PostError(`${label}: marked empty but its glow rect holds ${opaqueGlow} lit texels`);
   }
 }
 

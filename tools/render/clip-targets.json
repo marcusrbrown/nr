@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "note": "Judgement table behind docs/evidence/combat-slice/clip-audit.md. status: exact = an action that names this role in the library's own vocabulary; substitute = a different action usable for the role (derived says how); gap = nothing usable in the audited kits. Every action named here must exist in the audit or tools/render/audit-clips.py fails (stale table). Pelvis and head heights at the first, middle and last frame of the knockdown and getup actions were measured in Blender: Hit_Knockback ends on the floor (pelvis 0.06, head 0.15) and LayToIdle starts there (0.04, 0.09) and ends standing.",
+  "note": "Judgement table behind docs/evidence/combat-slice/clip-audit.md. status: exact = an action that names this role in the library's own vocabulary; substitute = a different action usable for the role (derived says how); gap = nothing usable in the audited kits. Every action named here must exist in the audit or tools/render/audit-clips.py fails (stale table). Pelvis and head heights at the first, middle and last frame of the knockdown and getup actions were measured in Blender: Hit_Knockback ends on the floor (pelvis 0.06, head 0.15) and LayToIdle starts there (0.04, 0.09) and ends standing. The blade rows are her clip map (tools/render/profiles/blade.json): her sword is a generated attachment on the sword hand, so it stays in her hand in every clip, including the unarmed library clips (walk, run, jump, hurt, knockdown, get-up). pageBudget names the profile and recipe whose planned frame set is counted against one atlas page.",
   "characters": {
     "hero": [
       {
@@ -228,6 +228,144 @@
         ],
         "note": "Held on its last pose until the stagger ends."
       }
+    ],
+    "blade": [
+      {
+        "slot": "idle",
+        "status": "exact",
+        "actions": [
+          "Sword_Idle"
+        ],
+        "note": "Armed ready stance, 41 frames, loops."
+      },
+      {
+        "slot": "walk",
+        "status": "exact",
+        "actions": [
+          "Walk_Loop"
+        ],
+        "note": "The library has no armed walk, run, hurt or knockdown; these clips are the unarmed ones and the sword stays on her hand."
+      },
+      {
+        "slot": "run",
+        "status": "exact",
+        "actions": [
+          "Jog_Fwd_Loop"
+        ],
+        "note": "Sprint_Loop and Walk_Formal_Loop are the alternatives."
+      },
+      {
+        "slot": "hit1",
+        "status": "exact",
+        "actions": [
+          "Sword_Regular_A",
+          "Sword_Regular_A_Rec"
+        ],
+        "note": "The first slash and the start of its recovery.",
+        "derived": "Sword_Regular_A in full, then Sword_Regular_A_Rec frames 0 to 14"
+      },
+      {
+        "slot": "hit2",
+        "status": "exact",
+        "actions": [
+          "Sword_Regular_B",
+          "Sword_Regular_B_Rec"
+        ],
+        "note": "The second slash and the start of its recovery.",
+        "derived": "Sword_Regular_B in full, then Sword_Regular_B_Rec frames 0 to 14"
+      },
+      {
+        "slot": "hit3",
+        "status": "exact",
+        "actions": [
+          "Sword_Regular_C"
+        ],
+        "note": "The finishing lunge, 49 frames; Sword_Regular_Combo is A, B and C in one action."
+      },
+      {
+        "slot": "jump",
+        "status": "exact",
+        "actions": [
+          "Jump_Start",
+          "Jump_Loop",
+          "Jump_Land"
+        ],
+        "note": "Unarmed take-off, air loop and landing. The jump attack draws this clip's air frame (the brawler's placeholder frame, her sheet)."
+      },
+      {
+        "slot": "hurt",
+        "status": "exact",
+        "actions": [
+          "Hit_Chest"
+        ],
+        "note": "Unarmed; Hit_Head is the head variant."
+      },
+      {
+        "slot": "knockdown",
+        "status": "exact",
+        "actions": [
+          "Hit_Knockback"
+        ],
+        "note": "Unarmed, ends on the floor; hold the last pose."
+      },
+      {
+        "slot": "getup",
+        "status": "exact",
+        "actions": [
+          "LayToIdle"
+        ],
+        "note": "Unarmed, from the floor pose Hit_Knockback ends in."
+      },
+      {
+        "slot": "dash",
+        "status": "exact",
+        "actions": [
+          "Sword_Dash"
+        ],
+        "note": "The dash strike: a low lunge and a forward cut, 39 frames."
+      },
+      {
+        "slot": "guard",
+        "status": "exact",
+        "actions": [
+          "Sword_Block"
+        ],
+        "note": "The block raises the sword by frame 2 and holds it to about frame 16, then lowers it; the clip is the raise and the hold, and the last pose is held while Grab is held.",
+        "derived": "Sword_Block frames 0 to 16"
+      },
+      {
+        "slot": "guard_hit",
+        "status": "substitute",
+        "actions": [
+          "Sword_Block"
+        ],
+        "note": "Neither library has a block reaction; the flinch plays a short stretch of the held guard.",
+        "derived": "Sword_Block frames 4 to 12"
+      },
+      {
+        "slot": "special_knockback",
+        "status": "substitute",
+        "actions": [
+          "Sword_Heavy_Combo"
+        ],
+        "note": "The wide sweep, the low crouch and the rising cut of the heavy combo: a sword clip that reads as an area attack from the side.",
+        "derived": "Sword_Heavy_Combo frames 30 to 60"
+      },
+      {
+        "slot": "special_dash",
+        "status": "substitute",
+        "actions": [
+          "Sword_Attack"
+        ],
+        "note": "The lunge of the single armed attack; Sword_Dash is her dash strike, so the dash special draws a different clip.",
+        "derived": "Sword_Attack frames 4 to 28"
+      }
     ]
+  },
+  "pageBudget": {
+    "blade": {
+      "profile": "profiles/blade.json",
+      "recipe": "recipes/blade.json"
+    }
   }
 }

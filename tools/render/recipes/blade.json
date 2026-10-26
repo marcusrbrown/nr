@@ -1,0 +1,166 @@
+{
+  "schemaVersion": 1,
+  "name": "blade",
+  "blender": {
+    "version": "4.5.15",
+    "buildHash": "5afeabba6097"
+  },
+  "cell": {
+    "width": 272,
+    "height": 216
+  },
+  "supersample": 4,
+  "camera": {
+    "projection": "orthographic",
+    "elevationDeg": 20,
+    "azimuthDeg": 0,
+    "distance": 10,
+    "target": [
+      0,
+      0.4702777,
+      1.29207985
+    ],
+    "orthoHeight": 3.375,
+    "pivotWorld": [
+      0,
+      0,
+      0
+    ]
+  },
+  "render": {
+    "seed": 1,
+    "samples": 1,
+    "glow": true
+  },
+  "atlas": {
+    "pageSize": 2048,
+    "dilate": 2,
+    "edgeMargin": 3
+  },
+  "model": {
+    "profile": "../profiles/blade.json",
+    "profileSha256": "79b84b564143ebb75ab2fe2e3ab6e6afd87e270e6bbbc0d8ea05ac9cad4f9624"
+  },
+  "slots": [
+    {
+      "id": "idle",
+      "clip": "idle",
+      "frames": 8,
+      "facing": "east",
+      "ms": 210,
+      "loop": true
+    },
+    {
+      "id": "walk",
+      "clip": "walk",
+      "frames": 8,
+      "facing": "east",
+      "ms": 120,
+      "loop": true
+    },
+    {
+      "id": "run",
+      "clip": "run",
+      "frames": 8,
+      "facing": "east",
+      "ms": 90,
+      "loop": true
+    },
+    {
+      "id": "hit1",
+      "clip": "hit1",
+      "frames": 9,
+      "facing": "east",
+      "ms": 60,
+      "loop": false
+    },
+    {
+      "id": "hit2",
+      "clip": "hit2",
+      "frames": 9,
+      "facing": "east",
+      "ms": 60,
+      "loop": false
+    },
+    {
+      "id": "hit3",
+      "clip": "hit3",
+      "frames": 12,
+      "facing": "east",
+      "ms": 70,
+      "loop": false
+    },
+    {
+      "id": "jump",
+      "clip": "jump",
+      "frames": 6,
+      "facing": "east",
+      "ms": 100,
+      "loop": false
+    },
+    {
+      "id": "hurt",
+      "clip": "hurt",
+      "frames": 4,
+      "facing": "east",
+      "ms": 80,
+      "loop": false
+    },
+    {
+      "id": "knockdown",
+      "clip": "knockdown",
+      "frames": 8,
+      "facing": "east",
+      "ms": 90,
+      "loop": false
+    },
+    {
+      "id": "getup",
+      "clip": "getup",
+      "frames": 6,
+      "facing": "east",
+      "ms": 90,
+      "loop": false
+    },
+    {
+      "id": "dash",
+      "clip": "dash",
+      "frames": 8,
+      "facing": "east",
+      "ms": 55,
+      "loop": false
+    },
+    {
+      "id": "guard",
+      "clip": "guard",
+      "frames": 6,
+      "facing": "east",
+      "ms": 70,
+      "loop": false
+    },
+    {
+      "id": "guard_hit",
+      "clip": "guard_hit",
+      "frames": 4,
+      "facing": "east",
+      "ms": 60,
+      "loop": false
+    },
+    {
+      "id": "special_knockback",
+      "clip": "special_knockback",
+      "frames": 9,
+      "facing": "east",
+      "ms": 70,
+      "loop": false
+    },
+    {
+      "id": "special_dash",
+      "clip": "special_dash",
+      "frames": 8,
+      "facing": "east",
+      "ms": 60,
+      "loop": false
+    }
+  ]
+}

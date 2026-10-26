@@ -115,7 +115,7 @@ flowchart LR
 
 ## Implementation Units
 
-- [ ] **Unit 1: Kit tool message and blade profile with first clips**
+- [x] **Unit 1: Kit tool message and blade profile with first clips**
 
 **Goal:** Clarify the same-basename pin error, add the blade profile with the generated sword and neon retexture, and render idle and walk in both accents.
 
@@ -142,7 +142,7 @@ flowchart LR
 
 **Verification:** blade idle and walk in both accents, pinned, with provenance; the clip audit lists the sword clips and her frame count against one page.
 
-- [ ] **Unit 2: Glow mask pass**
+- [x] **Unit 2: Glow mask pass**
 
 **Goal:** Render a per-frame blade mask and pack it as a fourth sheet with the same rects.
 
@@ -257,7 +257,7 @@ flowchart LR
 
 **Verification:** both accents render, programs re-surveyed and committed, missing-state 0.
 
-- [ ] **Unit 6: Full blade clip set**
+- [x] **Unit 6: Full blade clip set**
 
 **Goal:** Render every blade clip in both accents plus the glow mask.
 

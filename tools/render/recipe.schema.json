@@ -56,7 +56,8 @@
       "required": ["seed", "samples"],
       "properties": {
         "seed": { "type": "integer", "minimum": 0 },
-        "samples": { "type": "integer", "minimum": 1, "maximum": 4096 }
+        "samples": { "type": "integer", "minimum": 1, "maximum": 4096 },
+        "glow": { "type": "boolean", "description": "Also render the glow mask: every part or attachment marked glow as white, every other mesh as black (materials per object, so occluders stay in front). post.mjs packs it as a fourth sheet role with the colour sheet's rects. Default false: no glow output, nothing else changes." }
       }
     },
     "atlas": {
@@ -64,7 +65,8 @@
       "additionalProperties": false,
       "properties": {
         "pageSize": { "type": "integer", "minimum": 8, "maximum": 8192, "description": "Maximum page width and height in pixels (default 2048)." },
-        "dilate": { "type": "integer", "minimum": 0, "maximum": 8, "description": "Passes of alpha-edge colour dilation into transparent texels (default 2)." }
+        "dilate": { "type": "integer", "minimum": 0, "maximum": 8, "description": "Passes of alpha-edge colour dilation into transparent texels (default 2)." },
+        "edgeMargin": { "type": "integer", "minimum": 0, "maximum": 64, "description": "Fewest texels between an opaque texel and the frame's edge; post.mjs fails naming the clip and frame when a silhouette comes closer, i.e. when it was cut off by the cell (default 0: not checked)." }
       }
     },
     "model": {
@@ -94,6 +96,7 @@
               "rotationDeg": { "$ref": "#/$defs/vec3" },
               "color": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$", "description": "sRGB albedo." },
               "smooth": { "type": "boolean", "description": "Smooth shading; default true for spheres." },
+              "glow": { "type": "boolean", "description": "White in the glow mask (render.glow); default false." },
               "motion": {
                 "type": "object",
                 "description": "Per clip name: offset = amplitude * sin(2 pi (cycles * t + phase)), t = frame / frames.",
