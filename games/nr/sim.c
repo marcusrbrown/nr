@@ -650,7 +650,7 @@ static uint32_t checksum_of(const nr_sim *s, uint32_t h) {
     float f[8] = { a->x, a->lane, a->y, a->vy, a->vx, a->knock_x, a->knock_z, 0.0f };
     int32_t n[28] = { a->knock_left, a->knock_total, a->facing, a->state, a->tick, a->hp, a->invuln, a->team, a->hit_mask, a->holding,
                       a->held_by, a->grabbable, a->present, a->variant, a->last_tap_dir, a->last_tap_tick, a->run_dir, a->kind, a->target, a->away,
-                      a->respawn, a->ai_wait, a->flinch_wait, a->detour, 0, 0, 0, 0 };
+                      a->respawn, a->ai_wait, a->flinch_wait, a->detour, a->hero, 0, 0, 0 };
     h = fold(h, f, sizeof f);
     h = fold(h, n, sizeof n);
   }
@@ -662,8 +662,9 @@ static uint32_t checksum_of(const nr_sim *s, uint32_t h) {
   h = fold(h, s->rng.s, sizeof s->rng.s);
   h = fold(h, sc, sizeof sc);
   if (!s->auto_presence) {
-    /* a run with a title also has its phase, the pick and the joins; a run without one keeps the fields it always had */
-    int32_t ex[8] = { s->phase, s->phase_since, s->special_variant, s->pick_player, s->upgrade_done, s->joins, s->ignored_starts, s->return_title };
+    /* a run with a title also has its phase, the pick, the joins and the hero selection; a run without one keeps the fields it always had */
+    int32_t ex[16] = { s->phase, s->phase_since, s->special_variant, s->pick_player, s->upgrade_done, s->joins, s->ignored_starts, s->return_title,
+                       s->selecting[0], s->selecting[1], s->cursor[0], s->cursor[1], s->hero_lock, s->refused_confirms, 0, 0 };
     h = fold(h, ex, sizeof ex);
   }
   return h;
@@ -757,6 +758,11 @@ int nr_sim_enemies_alive(const nr_sim *s) {
   return n;
 }
 
+void nr_sim_set_hero(nr_sim *s, int player, int32_t hero) {
+  s->actor[player].hero = hero;
+  s->hero_lock |= 1 << hero;
+}
+
 void nr_sim_set_strikes(nr_sim *s, int actor, const nr_strike *strikes, int count) {
   nr_actor *a = &s->actor[actor];
   a->strike_count = count > NR_MAX_STRIKES ? NR_MAX_STRIKES : count;
@@ -798,11 +804,11 @@ void nr_sim_run_cleared(nr_sim *s) {
   if (!s->auto_presence) nr_sim_enter_phase(s, NR_PH_CLEAR);
 }
 
-/* A player that is not present joins: at the title it stands on the street where it began, later at the camera's left edge. */
-static void join_player(nr_sim *s, int p) {
+static void join_player(nr_sim *s, int p, int32_t hero) {
   nr_actor *a = &s->actor[p];
   a->present = 1;
   a->away = 0;
+  a->hero = hero;
   if (s->phase != NR_PH_TITLE) {
     stand_at_edge(s, p);
     s->joins++;
@@ -812,45 +818,92 @@ static void join_player(nr_sim *s, int p) {
   log_event(s, NR_EV_JOIN, p, s->lives, s->phase);
 }
 
-/* Start presses in the fight and the upgrade pause: a player that is not present joins, one that is does nothing. */
-static void start_presses(nr_sim *s, const nr_input input[NR_PLAYERS]) {
+/* The first hero no player holds: where a selection starts and where a refused confirm leaves the cursor. */
+static int32_t first_free_hero(const nr_sim *s) {
+  for (int32_t h = 0; h < NR_HERO_COUNT; h++)
+    if (!(s->hero_lock & (1 << h))) return h;
+  return NR_HERO_BRAWLER;
+}
+
+/* The player holding hero `h`, or -1. */
+static int hero_holder(const nr_sim *s, int32_t h) {
+  for (int p = 0; p < NR_PLAYERS; p++)
+    if (s->actor[p].present && s->actor[p].hero == h) return p;
+  return -1;
+}
+
+/* Hero selection, at the title, in the fight and in the upgrade pause. A start press from a pad that is not in opens its
+ * selection; a tap moves the cursor and attack confirms, both only for a player that was selecting before this tick; a
+ * player whose pad disconnected while selecting is dropped. Confirms go in port order: the lower port gets a hero two
+ * players confirm on one tick. A start press from a player that is present is counted as ignored outside the title (at the
+ * title it begins the fight, which title_step decides). Returns the mask of players that were joined by a confirm. */
+static uint32_t select_step(nr_sim *s, const nr_input input[NR_PLAYERS], bool title) {
+  bool was[NR_PLAYERS];
+  uint32_t joined = 0;
+  for (int p = 0; p < NR_PLAYERS; p++) {
+    was[p] = s->selecting[p] != 0;
+    if (was[p] && !input[p].connected) {
+      s->selecting[p] = 0;
+      was[p] = false;
+      log_event(s, NR_EV_DROPPED, p, s->phase, 0);
+    }
+  }
   for (int p = 0; p < NR_PLAYERS; p++) {
     if (!input[p].start) continue;
     if (s->actor[p].present) {
-      s->ignored_starts++;
-      log_event(s, NR_EV_START_IGNORED, p, 0, 0);
-    } else {
-      join_player(s, p);
+      if (!title) {
+        s->ignored_starts++;
+        log_event(s, NR_EV_START_IGNORED, p, 0, 0);
+      }
+    } else if (!s->selecting[p]) {
+      s->selecting[p] = 1;
+      s->cursor[p] = first_free_hero(s);
+      log_event(s, NR_EV_SELECT, p, s->cursor[p], s->phase);
     }
   }
+  for (int p = 0; p < NR_PLAYERS; p++)
+    if (was[p] && input[p].tap != 0) s->cursor[p] = input[p].tap > 0 ? NR_HERO_BLADE : NR_HERO_BRAWLER;
+  for (int p = 0; p < NR_PLAYERS; p++) {
+    if (!was[p] || !input[p].attack) continue;
+    int32_t hero = s->cursor[p];
+    if (s->hero_lock & (1 << hero)) {
+      s->refused_confirms++;
+      log_event(s, NR_EV_REFUSED, p, hero, hero_holder(s, hero));
+      s->cursor[p] = first_free_hero(s);
+      continue;
+    }
+    s->hero_lock |= 1 << hero;
+    s->selecting[p] = 0;
+    log_event(s, NR_EV_LOCK, p, hero, 0);
+    join_player(s, p, hero);
+    joined |= 1u << p;
+  }
+  return joined;
 }
 
-/* The title: a start press from a player that has not joined joins it; one from a player that had already joined, on an
- * earlier tick, begins the fight with the players that are in. */
+/* The title: selection as in the fight; a start press from a player that was already in, on an earlier tick, begins the
+ * fight with the players that are in. A player that is still selecting does not begin it and goes on selecting. */
 static void title_step(nr_sim *s, const nr_input input[NR_PLAYERS]) {
   bool was_in[NR_PLAYERS], begin = false;
   for (int p = 0; p < NR_PLAYERS; p++) {
     was_in[p] = s->actor[p].present != 0;
     if (s->actor[p].present) s->actor[p].tick++;
   }
-  for (int p = 0; p < NR_PLAYERS; p++) {
-    if (!input[p].start) continue;
-    if (was_in[p]) begin = true;
-    else join_player(s, p);
-  }
+  select_step(s, input, true);
+  for (int p = 0; p < NR_PLAYERS; p++)
+    if (input[p].start && was_in[p]) begin = true;
   if (begin && s->players > 0) {
     log_event(s, NR_EV_BEGIN, -1, s->players, s->lives);
     nr_sim_enter_phase(s, NR_PH_FIGHT);
   }
 }
 
-/* The upgrade pause: joins, then the first pick after the grace period; the lower port wins a tick two players pick on. */
 static void upgrade_step(nr_sim *s, const nr_input input[NR_PLAYERS]) {
-  start_presses(s, input);
+  uint32_t joined = select_step(s, input, false);
   if (s->ticks - s->phase_since < NR_UPGRADE_GRACE) return;
   for (int p = 0; p < NR_PLAYERS; p++) {
     const nr_actor *a = &s->actor[p];
-    if (!a->present || a->away || input[p].tap == 0) continue;
+    if (!a->present || a->away || (joined & (1u << p)) || input[p].tap == 0) continue;
     s->special_variant = input[p].tap > 0 ? 1 : 0;
     s->upgrade_done = 1;
     s->pick_player = p;
@@ -884,9 +937,13 @@ void nr_sim_step(nr_sim *s, const nr_input input[NR_PLAYERS]) {
     return;
   }
   if (s->phase == NR_PH_CLEAR) {
-    /* the last wave ended: nothing moves; a back press asks the host for a new run */
-    for (int p = 0; p < NR_PLAYERS; p++)
+    /* the last wave ended: nothing moves; a back press asks the host for a new run and a start press is refused */
+    for (int p = 0; p < NR_PLAYERS; p++) {
       if (input[p].back) s->return_title = 1;
+      if (!input[p].start) continue;
+      s->start_refused++;
+      log_event(s, NR_EV_START_REFUSED, p, 0, 0);
+    }
     s->checksum = checksum_of(s, s->checksum);
     return;
   }
@@ -919,12 +976,13 @@ void nr_sim_step(nr_sim *s, const nr_input input[NR_PLAYERS]) {
     s->checksum = checksum_of(s, s->checksum);
     return;
   }
-  if (!s->auto_presence) start_presses(s, input);
-  nr_input idle_input = { .connected = false };
+  uint32_t joined = s->auto_presence ? 0 : select_step(s, input, false);
+  nr_input idle_input = { .connected = false }, fresh_input = { .connected = true };
   const nr_input *eff[NR_PLAYERS];
   for (int p = 0; p < NR_PLAYERS; p++) {
     if (s->actor[p].present && (!s->auto_presence || s->ticks >= NR_PRESENCE_TICKS)) set_away(s, p, p != 0 && !input[p].connected);
-    eff[p] = s->actor[p].away ? &idle_input : &input[p];
+    /* a player that confirmed this tick stands up with nothing pressed */
+    eff[p] = s->actor[p].away ? &idle_input : (joined & (1u << p)) ? &fresh_input : &input[p];
   }
   float before[NR_SIM_MAX_ACTORS];
   for (int i = 0; i < s->actor_count; i++) {

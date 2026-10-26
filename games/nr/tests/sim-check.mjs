@@ -564,6 +564,39 @@ dump(sevents, 'events-solo.txt');
   writeFileSync(join(OUT, 'waves-final-state.json'), `${JSON.stringify(nrFields(W1.st))}\n`);
 }
 
+// ═══ Unit 3: the hero field and the runs without a title ════════════════════════════════════════════════════════════
+// The hero enters the checksum of every actor, so what must stay put is held to data written before it existed:
+// docs/evidence/blade-fighter/notitle-baseline.json (the final state of every no-title run on the binary of 6cedcb4) and
+// the committed goldens of the brawler gate's two no-title scripts.
+const NOTITLE = readJson(join(ROOT, 'docs/evidence/blade-fighter/notitle-baseline.json'));
+const stateDigest = (st) => createHash('sha256').update(JSON.stringify(Object.keys(st).filter((k) => /^(nr\.|cw\.three\.missing$)/.test(k) && !NOTITLE.exclude.includes(k)).sort().map((k) => [k, st[k]]))).digest('hex').slice(0, 16);
+{
+  const goldens = readJson(join(ROOT, 'games/nr/tests/goldens.json')), rows = [];
+  for (const r of NOTITLE.runs) {
+    const st = run(r.frames, `games/nr/tests/${r.input}`, `nt-${r.app}-${r.input}`, r.app).st;
+    rows.push({ app: r.app, input: r.input, frames: r.frames, checksum: st['nr.checksum'], want: r.checksum, sim: st['nr.sim_checksum'], simWant: r.sim_checksum, digest: stateDigest(st), digestWant: r.digest });
+  }
+  const bad = rows.filter((x) => x.checksum !== x.want || x.sim !== x.simWant || x.digest !== x.digestWant);
+  const gold = ['waves', 'combat'].map((id) => { const g = goldens.scripts[id], r = rows.find((x) => `games/nr/tests/${x.input}` === g.input.replace(/^.*?(games\/)/, '$1') && x.frames === g.frames); return { id, golden: g.checksum, got: r?.checksum }; });
+  record('no-title runs', !bad.length && gold.every((g) => g.golden === g.got), `${rows.length} (app, script) pairs of ${NOTITLE.runs.length} on nr_waves, nr_dummies, nr_look, nr_bot, nr_bot1 and nr_stress end on the checksum, the simulation checksum and the digest of the whole nr.* state (less the fields added since) recorded at ${NOTITLE.baseline}, before the hero field; the brawler gate's two no-title goldens hold (${gold.map((g) => `${g.id} ${g.got}`).join(', ')})`,
+    { rows, gold, bad });
+  writeFileSync(join(OUT, 'notitle-runs.json'), `${JSON.stringify({ baseline: NOTITLE.baseline, rows, gold }, null, 2)}\n`);
+}
+
+// control: the same waves script on a build whose player 1 is the blade (-DNR_BLADE_MASK=1): the hero is in the checksum
+{
+  const rel = join(OUT, 'ctl-blade').replace(`${ROOT}/`, '');
+  const exe = join(ROOT, rel, 'native/games/nr/nr_waves');
+  const b = spawnSync('bash', ['games/nr/tests/build-variant.sh', rel, 'native', '-DNR_BLADE_MASK=1'], { cwd: ROOT, encoding: 'utf8', env: { ...process.env, NINJA_TARGETS: 'nr_waves' } });
+  if (b.status !== 0) throw new Error(`control build: ${(b.stderr || b.stdout).slice(-300)}`);
+  const base = join(OUT, 'ctl-blade-waves'), r = nativeWgpu('nr_waves', base, 2099, { input: 'games/nr/tests/input-waves.json', exe, inputDir: join(OUT, 'input') });
+  if (r.status !== 0) throw new Error(`control run: ${(r.stderr || r.stdout || '').slice(-300)}`);
+  const st = readJson(`${base}.json`), g = readJson(join(ROOT, 'games/nr/tests/goldens.json')).scripts.waves;
+  record('hero control', st['nr.checksum'] !== g.checksum && st['nr.sim_checksum'] !== g.final['nr.sim_checksum'] && st['nr.actor_hero'].slice(0, 2).join() === '1,0' && st['nr.hero_lock'] === 3,
+    `the waves script on a build whose player 1 holds the blade (hero ${st['nr.actor_hero'].slice(0, 2)}): checksum ${st['nr.checksum']} against the golden ${g.checksum}, simulation checksum ${st['nr.sim_checksum']} against ${g.final['nr.sim_checksum']}: the hero is in the hash`,
+    { checksum: st['nr.checksum'], golden: g.checksum });
+}
+
 // ── report ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 const lines = events.map((e) => `${String(e.tick).padStart(4)} ${e.kind.padEnd(11)} a${e.actor} ${e.kind === 'ENTER' ? e.a : `${e.a} ${e.b}`}`);
 writeFileSync(join(OUT, 'events.txt'), `${lines.join('\n')}\n`);

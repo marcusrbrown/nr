@@ -18,10 +18,12 @@
  *
  * Controls (key / pad): move arrows / d-pad or left stick, attack Z / west, jump space / south, grab X / east,
  * special C / north, dash left shift / right shoulder, start Return / start, back Backspace / back.
- *   Title: start from a pad that has not joined joins its player (the keyboard and pad 0 are player 1, pad 1 player 2);
- *     start again from a player that is in begins the fight with the players that are in, 3 lives each in one pool.
- *   Fight: start from a pad that has not joined joins its player at the left edge of the camera's frame with 3 more
- *     lives; start from a pad that has joined does nothing.
+ *   Title: start from a pad that has not joined opens its player's hero selection (the keyboard and pad 0 are player 1,
+ *     pad 1 player 2): left and right move the cursor between the brawler and the blade, attack confirms and joins the player
+ *     with the hero; a hero a player holds cannot be confirmed by the other. Start again from a player that is in begins the
+ *     fight with the players that are in, 3 lives each in one pool.
+ *   Fight: start from a pad that has not joined opens its selection, and a confirm joins its player at the left edge of the
+ *     camera's frame with 3 more lives; start from a pad that has joined does nothing. Grab is held to guard with the blade.
  *   Upgrade (after wave 2): left picks the knockback special, right the dash, once a short grace period has passed; the first
  *     press wins and the lower port wins a tick both press on.
  *   Clear and game over: back returns to the title; start at game over is refused.
@@ -40,6 +42,7 @@
  *     the two players: the look gate's combat captures (input-look.json takes player 1 through a combo against the pillar, the
  *     radius special and the dash special). Plays on the combat checks' rules (hold_alt, no waves).
  *   NR_NO_TITLE: the fight begins on the first tick with no title, no upgrade pause and no HUD (the Unit 6 builds).
+ *   NR_BLADE_MASK: the players (bit 0 player 0, bit 1 player 1) of a build without a title that hold the blade; 0 is brawlers only.
  *   NR_STAGE_LEGACY: the look checkpoint's stage (a plain street, four fixed actors, no input); the lit-side and
  *     silhouette checks measure on it. NR_LIT_TEST implies it.
  *   NR_LIT_TEST: 0 = the street block; 1 = one hero held on one frame under a light that sweeps along x;
@@ -116,6 +119,9 @@
 #ifndef NR_NO_TITLE
 #define NR_NO_TITLE 0
 #endif
+#ifndef NR_BLADE_MASK
+#define NR_BLADE_MASK 0
+#endif
 #ifndef NR_STRESS
 #define NR_STRESS 0
 #endif
@@ -191,6 +197,10 @@ static struct {
   int32_t actor_target[ACTORS]; /* the player an enemy chases, or -1 */
   int32_t actor_away[ACTORS];   /* a hero whose pad is disconnected */
   int32_t actor_present[ACTORS];
+  int32_t actor_hero[ACTORS];   /* nr_hero: the hero a player holds (0 for every other actor) */
+  int32_t select_active[NR_PLAYERS]; /* the player is choosing its hero */
+  int32_t select_cursor[NR_PLAYERS]; /* the hero its cursor is on */
+  int32_t hero_lock, refused_confirms; /* bit per hero a player holds / confirms of a held hero */
   int32_t clip[ACTORS];       /* clip index in the actor's own atlas */
   int32_t step[ACTORS];       /* frame within the clip */
   int32_t frame[ACTORS];      /* frame of the actor's atlas */
@@ -378,6 +388,7 @@ static void input_from_mask(uint16_t now, uint16_t was, nr_input *in) {
   in->grab = edge & BTN_GRAB;
   in->special = edge & BTN_SPECIAL;
   in->dash = edge & BTN_DASH;
+  in->grab_held = now & BTN_GRAB;
   in->special_alt = now & BTN_ALT;
   in->start = edge & BTN_START;
   in->back = edge & BTN_BACK;
@@ -409,6 +420,7 @@ static void read_input(int p, nr_input *in) {
   in->attack = cw_action_just_pressed(p, S.attack);
   in->jump = cw_action_just_pressed(p, S.jump);
   in->grab = cw_action_just_pressed(p, S.grab);
+  in->grab_held = cw_action_pressed(p, S.grab);
   in->special = cw_action_just_pressed(p, S.special);
   in->dash = cw_action_just_pressed(p, S.dash);
   in->special_alt = cw_action_pressed(p, S.special_alt);
@@ -440,11 +452,13 @@ static bool bot_on(int p) { return (NR_BOT_MASK >> p) & 1 || S.demo == 2; }
 
 static bool bot_free(const nr_actor *a) { return a->state == NR_ST_IDLE || a->state == NR_ST_WALK || a->state == NR_ST_RUN; }
 
-/* The menus. On the title player 1 joins, player 2 joins and player 1 starts the fight again, 20 ticks apart; in the
- * upgrade pause player 2 (player 1 when it is alone) picks the dash a moment after the grace period; at clear and game over
- * player 1 presses back after BOT_REST ticks. Each press is held two ticks, so it is one edge. */
+/* The menus. On the title player 1 opens its selection and confirms the hero the cursor offers (the brawler), player 2
+ * does the same (the blade, the one left) and player 1 starts the fight, 20 ticks apart; in the upgrade pause player 2
+ * (player 1 when it is alone) picks the dash a moment after the grace period; at clear and game over player 1 presses
+ * back after BOT_REST ticks. Each press is held two ticks, so it is one edge. */
 #define BOT_MENU_FIRST 20
 #define BOT_MENU_GAP 20
+#define BOT_CONFIRM_DELAY 4 /* ticks from a start press to its attack press */
 #define BOT_PICK_DELAY 20
 static bool bot_press_at(int32_t since, int32_t at) { return since >= at && since < at + 2; }
 
@@ -455,6 +469,7 @@ static uint16_t bot_menu(int p) {
     case NR_PH_TITLE:
       if (p == 0 && (bot_press_at(since, BOT_MENU_FIRST) || bot_press_at(since, BOT_MENU_FIRST + 2 * BOT_MENU_GAP))) return BTN_START;
       if (p == 1 && bot_press_at(since, BOT_MENU_FIRST + BOT_MENU_GAP)) return BTN_START;
+      if (bot_press_at(since, BOT_MENU_FIRST + p * BOT_MENU_GAP + BOT_CONFIRM_DELAY)) return BTN_ATTACK;
       return 0;
     case NR_PH_UPGRADE:
       if (p == (s->actor[1].present ? 1 : 0) && bot_press_at(since, NR_UPGRADE_GRACE + BOT_PICK_DELAY)) return BTN_RIGHT;
@@ -580,6 +595,7 @@ static void pose_actor(int i) {
   S.actor_target[i] = a->target;
   S.actor_away[i] = a->away;
   S.actor_present[i] = a->present;
+  S.actor_hero[i] = a->hero;
 }
 
 #if NR_UI
@@ -597,7 +613,11 @@ static void fill_ui(void) {
     u->present[p] = s->actor[p].present;
     u->away[p] = s->actor[p].away;
     u->hp[p] = s->actor[p].hp;
+    u->hero[p] = s->actor[p].hero;
+    u->selecting[p] = s->selecting[p];
+    u->cursor[p] = s->cursor[p];
   }
+  u->hero_lock = s->hero_lock;
   u->hp_max = NR_HERO_HP;
   u->variant = s->special_variant;
   u->upgrade_done = s->upgrade_done;
@@ -632,6 +652,10 @@ static void publish_sim(void) {
   S.pick_player = S.sim.pick_player;
   S.joins = S.sim.joins;
   S.ignored_starts = S.sim.ignored_starts;
+  memcpy(S.select_active, S.sim.selecting, sizeof S.select_active);
+  memcpy(S.select_cursor, S.sim.cursor, sizeof S.select_cursor);
+  S.hero_lock = S.sim.hero_lock;
+  S.refused_confirms = S.sim.refused_confirms;
   memcpy(S.sfx_count, S.sim.sfx_count, sizeof S.sfx_count);
   memcpy(S.sfx_tick, S.sim.sfx_tick, sizeof S.sfx_tick);
 #if NR_UI
@@ -721,6 +745,10 @@ static void start_sim(void) {
 #if NR_UI
   nr_sim_enter_title(&S.sim);
 #endif
+#endif
+#if !NR_UI
+  /* a run without a title has no selection: the players named by NR_BLADE_MASK are blades, the rest brawlers */
+  for (int p = 0; p < NR_PLAYERS; p++) nr_sim_set_hero(&S.sim, p, (NR_BLADE_MASK >> p) & 1 ? NR_HERO_BLADE : NR_HERO_BRAWLER);
 #endif
   memset(&bot, 0, sizeof bot);
   memset(S.sfx_seen, 0, sizeof S.sfx_seen);
@@ -1155,6 +1183,11 @@ static void register_debug(void) {
   cw_debug_field("nr.actor_target", S.actor_target, CW_DBG_I32, ACTORS);
   cw_debug_field("nr.actor_away", S.actor_away, CW_DBG_I32, ACTORS);
   cw_debug_field("nr.actor_present", S.actor_present, CW_DBG_I32, ACTORS);
+  cw_debug_field("nr.actor_hero", S.actor_hero, CW_DBG_I32, ACTORS);
+  cw_debug_field("nr.select_active", S.select_active, CW_DBG_I32, NR_PLAYERS);
+  cw_debug_field("nr.select_cursor", S.select_cursor, CW_DBG_I32, NR_PLAYERS);
+  cw_debug_i32("nr.hero_lock", &S.hero_lock);
+  cw_debug_i32("nr.refused_confirms", &S.refused_confirms);
   cw_debug_field("nr.rng", S.rng, CW_DBG_U32, 4);
   cw_debug_i32("nr.wave", &S.wave);
   cw_debug_i32("nr.lives", &S.lives);

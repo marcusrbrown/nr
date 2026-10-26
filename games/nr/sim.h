@@ -18,14 +18,21 @@
  * refused and counted). A build without a title (`nr_sim_init` alone: the combat checks, the Unit 6 scripts) starts in
  * the fight with the players decided by the presence rule below and no upgrade pause.
  *
- * Players. With a title, a player is present once its pad pressed start there (player 0 is the keyboard and pad 0);
- * the pool of lives is NR_LIVES_PER_PLAYER for each player present when the fight begins. A start press from a player
- * that is not present, in the fight or the upgrade pause, joins it: it stands up at the left edge of the camera's frame
- * with the special the run has, the pool gains NR_LIVES_PER_PLAYER, and the waves' next spawns alternate between both
- * players. A start press from a player that is present does nothing.
+ * Players. With a title, a player is present once it confirmed a hero (player 0 is the keyboard and pad 0); the pool of
+ * lives is NR_LIVES_PER_PLAYER for each player present when the fight begins. A start press from a pad that is not in,
+ * at the title, in the fight or in the upgrade pause, opens its selection: a cursor on the first free hero, moved by a
+ * left or right tap (left the brawler, right the blade), and attack confirms. Confirms are handled in port order: a free
+ * hero is locked to that player, a taken one is refused (the cursor goes to the first free hero). A confirmed player is
+ * present, gets NR_LIVES_PER_PLAYER lives in the pool, and in the fight or the pause stands up at the left edge of the
+ * camera's frame with the special the run has; the waves' next spawns alternate between both players. A player that is
+ * selecting is not an actor and is never targeted. A start press from a player that is present does nothing in the fight
+ * and begins it at the title; one from a player that is only selecting does nothing. A player whose pad disconnects while
+ * selecting is dropped; a confirmed player keeps the hero (and the lock) while the pad is away. Every lock clears when a
+ * new run begins on the title.
  * Without a title (`auto_presence`), a player is present when its pad is connected on tick NR_PRESENCE_TICKS (player 0
  * always is; every hero stands on the street until then, so a pad the platform reports a frame or two late is not left
- * out): the scripted and bot runs, which have no title to press start on. A hero whose hp runs out is knocked down and dies; each death takes
+ * out): the scripted and bot runs, which have no title to press start on and no selection (`nr_sim_set_hero` gives a
+ * player its hero). A hero whose hp runs out is knocked down and dies; each death takes
  * a life from the pool, and while lives remain the hero stands up at the left edge of the camera's frame after
  * NR_RESPAWN_DELAY ticks. When the pool is empty and no hero is alive or waiting to respawn the game is over: the
  * simulation stops advancing its actors (the tick counter and the checksum go on) and a start press is refused. A
@@ -78,6 +85,8 @@
 #define NR_HEAVY_HP 16
 
 typedef enum { NR_TEAM_HERO = 0, NR_TEAM_ENEMY = 1 } nr_team;
+/* The hero a player holds (nr_actor.hero); every actor that is not a player's hero holds the brawler's 0. */
+typedef enum { NR_HERO_BRAWLER = 0, NR_HERO_BLADE = 1, NR_HERO_COUNT } nr_hero;
 typedef enum { NR_PH_TITLE, NR_PH_FIGHT, NR_PH_UPGRADE, NR_PH_CLEAR, NR_PH_GAMEOVER, NR_PH_COUNT } nr_phase;
 
 /* The sounds the simulation asks for: counted where the event happens, so the count does not depend on the event log
@@ -117,7 +126,11 @@ typedef enum {
   NR_EV_BEGIN,       /* the fight began from the title: a players, b lives (actor -1) */
   NR_EV_PICK,        /* player actor picked special a (0 knockback, 1 dash) b ticks into the upgrade pause */
   NR_EV_START_IGNORED, /* actor, a player that is present, pressed start: nothing happens */
-  NR_EV_PHASE        /* the run entered phase a (actor -1) */
+  NR_EV_PHASE,       /* the run entered phase a (actor -1) */
+  NR_EV_SELECT,      /* player actor opened its selection: a the cursor's hero, b phase */
+  NR_EV_LOCK,        /* player actor confirmed hero a: it is locked to that player */
+  NR_EV_REFUSED,     /* player actor confirmed hero a, which player b holds */
+  NR_EV_DROPPED      /* player actor was selecting when its pad disconnected: a phase */
 } nr_event_kind;
 
 /* One player's input for a tick: the stick, the buttons that went down this tick, and `tap`, the direction (-1 left,
@@ -127,6 +140,7 @@ typedef struct {
   float mx, my;
   int8_t tap;
   bool attack, jump, grab, special, dash, special_alt, start, back, any;
+  bool grab_held; /* the grab button is down (`grab` is its edge) */
   bool connected; /* the player's pad is plugged in (player 0 always is: the keyboard plays) */
 } nr_input;
 
@@ -147,6 +161,7 @@ typedef struct {
   int32_t grabbable, present;
   int32_t variant;                 /* the special this hero used last: 0 knockback, 1 dash */
   int32_t kind;                    /* nr_kind */
+  int32_t hero;                    /* a player's hero (nr_hero) */
   int32_t target;                  /* an enemy's player (actor id), or -1 */
   int32_t away;                    /* a hero whose pad is disconnected */
   int32_t respawn;                 /* a dead hero: it will stand up again */
@@ -181,7 +196,10 @@ typedef struct {
   int32_t upgrade_done, special_variant, pick_player; /* the pick (0 knockback, 1 dash), the player that made it or -1 */
   int32_t hold_alt;                /* a held special_alt picks the dash per press (the combat checks) */
   int32_t return_title;            /* a back press at clear or game over: the host starts a new run */
-  int32_t joins, ignored_starts;   /* start presses that joined a player mid-run / that did nothing */
+  int32_t joins, ignored_starts;   /* confirms that joined a player mid-run / start presses that did nothing */
+  int32_t selecting[NR_PLAYERS], cursor[NR_PLAYERS]; /* a player choosing its hero (not an actor), and the hero its cursor is on */
+  int32_t hero_lock;               /* bit per hero (nr_hero) a player holds */
+  int32_t refused_confirms;        /* confirms of a hero another player holds */
   int32_t sfx_count[NR_SFX_COUNT], sfx_tick[NR_SFX_COUNT]; /* sounds asked for, and the tick of the last of each */
   int32_t log_moves;               /* log a hero's walk, run and idle-after-walk entries too */
   int32_t passive;                 /* the enemies of the waves' kinds stand where they spawn, never swing and are not held in the frame (the look scene); not in the checksum */
@@ -195,6 +213,9 @@ void nr_sim_init(nr_sim *s, const arena *arena, nr_view view);
 
 /* Puts a fresh simulation on the title: no player present, no lives, the pause enabled. */
 void nr_sim_enter_title(nr_sim *s);
+
+/* Gives `player` the hero (a run without a title: its players are present from the first tick) and locks it. */
+void nr_sim_set_hero(nr_sim *s, int player, int32_t hero);
 
 /* Adds a test dummy (an enemy standing still) and returns its actor id, or -1 when the actor table is full. */
 int nr_sim_add_dummy(nr_sim *s, float x, float lane, int32_t hp, bool grabbable, int32_t facing);

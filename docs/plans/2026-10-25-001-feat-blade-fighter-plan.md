@@ -168,7 +168,7 @@ flowchart LR
 
 **Verification:** round-trip reproduces the glow sheet hash; existing atlases unchanged.
 
-- [ ] **Unit 3: Hero identity and the pick flow**
+- [x] **Unit 3: Hero identity and the pick flow**
 
 **Goal:** Give actors a hero, add held Grab, and build join-and-pick at any time with locks and disconnect rules.
 
