@@ -42,6 +42,7 @@
  *     the two players: the look gate's combat captures (input-look.json takes player 1 through a combo against the pillar, the
  *     radius special and the dash special). Plays on the combat checks' rules (hold_alt, no waves).
  *   NR_NO_TITLE: the fight begins on the first tick with no title, no upgrade pause and no HUD (the Unit 6 builds).
+ *   NR_BLADE_SCENE: with NR_DUMMIES and a blade as player 1, the dummies of the blade checks (layout_blade) in place of the combat checks'.
  *   NR_BLADE_MASK: the players (bit 0 player 0, bit 1 player 1) of a build without a title that hold the blade; 0 is brawlers only.
  *   NR_STAGE_LEGACY: the look checkpoint's stage (a plain street, four fixed actors, no input); the lit-side and
  *     silhouette checks measure on it. NR_LIT_TEST implies it.
@@ -122,6 +123,9 @@
 #ifndef NR_BLADE_MASK
 #define NR_BLADE_MASK 0
 #endif
+#ifndef NR_BLADE_SCENE
+#define NR_BLADE_SCENE 0
+#endif
 #ifndef NR_STRESS
 #define NR_STRESS 0
 #endif
@@ -167,6 +171,9 @@
  * (1.19 units: special_dash, facing right; tests/reach-check.mjs measures the atlas), so a hero held inside the frame
  * has its whole silhouette inside it. */
 #define CAMERA_ALLOWANCE 1.2f
+/* The blade's allowance. Provisional: her sword reaches 2.2 units from her pivot in the third hit and her atlas does not exist
+ * yet, so this keeps her whole sword swing inside the frame with some room; the render unit sets it from her measured widest frame. */
+#define BLADE_ALLOWANCE 1.6f
 
 #define NEON_INTENSITY 28.0f
 #define AMBIENT_COLOR 0x7482a8 /* the legacy stage's fill; the street block's is in lights.json */
@@ -318,6 +325,13 @@ static const visual VIS_HERO[NR_ST_COUNT] = {
   [NR_ST_GRABBED] = { "hurt", 0 },
   [NR_ST_THROWN] = { "knockdown", 1 },
   [NR_ST_DEAD] = { "knockdown", FRAME_LAST },
+  /* the blade has no atlas yet: she is drawn with the brawler's clips (a stand-in; her states map to the nearest) */
+  [NR_ST_BLADE_HIT1] = { "hit1", FRAME_BY_TICK },
+  [NR_ST_BLADE_HIT2] = { "hit2", FRAME_BY_TICK },
+  [NR_ST_BLADE_HIT3] = { "hit3", FRAME_BY_TICK },
+  [NR_ST_BLADE_DASH] = { "dash", FRAME_BY_TICK },
+  [NR_ST_GUARD] = { "idle", 0 },
+  [NR_ST_GUARD_FLINCH] = { "hurt", FRAME_BY_TICK },
 };
 static const visual VIS_GRUNT[NR_ST_COUNT] = {
   [NR_ST_IDLE] = { "idle", FRAME_BY_TICK },
@@ -479,11 +493,34 @@ static uint16_t bot_menu(int p) {
   }
 }
 
+/* A blade bot guards when an enemy is mid-swing and reaches her: the direction of the nearest such enemy, or 0. The grunt's
+ * punch and the heavy's hook are only coming while their hit ticks have not passed. */
+#define BOT_GUARD_REACH_X 1.6f
+#define BOT_GUARD_REACH_X_HEAVY 2.1f
+#define BOT_GUARD_REACH_Z 0.8f
+static uint16_t blade_threat(const nr_sim *s, const nr_actor *me) {
+  uint16_t dir = 0;
+  float best = 0.0f;
+  for (int i = NR_PLAYERS; i < s->actor_count; i++) {
+    const nr_actor *e = &s->actor[i];
+    if (!e->present || e->hp <= 0 || (e->state != NR_ST_ATTACK && e->state != NR_ST_HEAVY_ATTACK)) continue;
+    const nr_state_info *info = nr_state_info_of(e->state);
+    float dx = e->x - me->x, adx = dx < 0.0f ? -dx : dx, dz = e->lane - me->lane, adz = dz < 0.0f ? -dz : dz;
+    if (e->tick >= info->startup + info->active || adz > BOT_GUARD_REACH_Z || adx > (e->state == NR_ST_HEAVY_ATTACK ? BOT_GUARD_REACH_X_HEAVY : BOT_GUARD_REACH_X)) continue;
+    if (!dir || adx < best) { dir = dx >= 0.0f ? BTN_RIGHT : BTN_LEFT; best = adx; }
+  }
+  return dir;
+}
+
 static uint16_t bot_choose(int p) {
   const nr_sim *s = &S.sim;
   if (s->phase != NR_PH_FIGHT) return bot_menu(p);
   const nr_actor *me = &s->actor[p];
   if (!me->present || me->hp <= 0 || me->state == NR_ST_DEAD) return 0;
+  if (me->hero == NR_HERO_BLADE && (bot_free(me) || me->state == NR_ST_GUARD || me->state == NR_ST_GUARD_FLINCH)) {
+    uint16_t toward = blade_threat(s, me);
+    if (toward) return (uint16_t)(toward | BTN_GRAB);
+  }
   for (int i = NR_PLAYERS; i < s->actor_count; i++)
     if (!s->actor[i].present || s->actor[i].hp <= 0) bot.grabbed[p] &= ~(1u << i);
   int best = -1, near = 0;
@@ -510,7 +547,7 @@ static uint16_t bot_choose(int p) {
     bool heavy = e->kind == NR_KIND_HEAVY, in_reach = adx <= (heavy ? 1.3f : BOT_REACH_X) && adz <= BOT_REACH_Z;
     if (in_reach) {
       if (bot_free(me)) {
-        bool try_grab = !((bot.grabbed[p] >> best) & 1) && (heavy || best % 3 == 0);
+        bool try_grab = me->hero != NR_HERO_BLADE && !((bot.grabbed[p] >> best) & 1) && (heavy || best % 3 == 0); /* her grab button guards */
         if (try_grab) {
           m = (uint16_t)(toward | BTN_GRAB);
           bot.grabbed[p] |= 1u << best;
@@ -520,7 +557,7 @@ static uint16_t bot_choose(int p) {
         } else {
           m = (uint16_t)(toward | BTN_ATTACK);
         }
-      } else if ((me->state == NR_ST_HIT1 || me->state == NR_ST_HIT2) && me->tick >= 14) {
+      } else if ((me->state == NR_ST_HIT1 || me->state == NR_ST_HIT2 || me->state == NR_ST_BLADE_HIT1 || me->state == NR_ST_BLADE_HIT2) && me->tick >= 14) {
         m = BTN_ATTACK;
       }
     } else {
@@ -683,7 +720,7 @@ static void layout_stress(void) {
  * start, facing right, and swings on a schedule (a hit, a hit inside the invulnerability the first one gives, then a
  * knockdown) at whoever stands in its reach: only the combat script walks a player there; 8 and 2 stand on the dash
  * special's path. All but 7 face left. */
-#if NR_DUMMIES
+#if NR_DUMMIES && !NR_BLADE_SCENE
 static void layout_dummies(void) {
   nr_sim_add_dummy(&S.sim, 11.7f, 1.35f, 99, true, -1);
   nr_sim_add_dummy(&S.sim, 2.4f, 0.6f, 12, true, -1);
@@ -694,6 +731,32 @@ static void layout_dummies(void) {
   static const nr_strike STRIKES[] = { { 80, NR_ST_HIT1 }, { 110, NR_ST_HIT1 }, { 170, NR_ST_HIT3 } };
   nr_sim_set_strikes(&S.sim, striker, STRIKES, 3);
   nr_sim_add_dummy(&S.sim, 10.0f, 1.4f, 12, true, -1);
+}
+#endif
+
+/* The blade's dummies (NR_BLADE_SCENE; the blade is player 1 at the start, a brawler player 2). Every dummy has 99 hp and cannot be
+ * grabbed. Actor 2 stands at the blade's own x, on her lane (the exact-x block); 3 and 4 are on the dash strike's path one lane
+ * away; 5 takes the combo and 6 is the brawler's twin of it, the same distance from the brawler; 7 and 8 are the grunts that punch
+ * her from the front and the back; 9 is a second punch from the front; 10 is the heavy's hook. Their swings are on a schedule
+ * (BLADE_SCENE_STRIKES in tests/sim-check.mjs mirrors these ticks); input-blade.json walks the blade between them. */
+#if NR_BLADE_SCENE
+static void layout_blade(void) {
+  nr_sim_add_dummy(&S.sim, 0.0f, 0.6f, 99, false, 1);
+  nr_sim_add_dummy(&S.sim, 1.6f, 1.5f, 99, false, -1);
+  nr_sim_add_dummy(&S.sim, 2.6f, 1.5f, 99, false, -1);
+  nr_sim_add_dummy(&S.sim, 4.05f, -0.6f, 99, false, -1);
+  nr_sim_add_dummy(&S.sim, 6.0f, -1.5f, 99, false, -1);
+  int a = nr_sim_add_dummy(&S.sim, 4.0f, 0.6f, 99, false, -1);
+  int b = nr_sim_add_dummy(&S.sim, 2.0f, 0.6f, 99, false, 1);
+  int f = nr_sim_add_dummy(&S.sim, 4.0f, 0.6f, 99, false, -1);
+  int h = nr_sim_add_dummy(&S.sim, 7.4f, 0.6f, 99, false, -1);
+  static const nr_strike E[] = { { 70, NR_ST_ATTACK } }, A[] = { { 300, NR_ST_ATTACK }, { 380, NR_ST_ATTACK }, { 440, NR_ST_ATTACK }, { 530, NR_ST_ATTACK } },
+                         B[] = { { 301, NR_ST_ATTACK } }, F[] = { { 383, NR_ST_ATTACK }, { 443, NR_ST_ATTACK } }, H[] = { { 640, NR_ST_HEAVY_ATTACK } };
+  nr_sim_set_strikes(&S.sim, 2, E, 1);
+  nr_sim_set_strikes(&S.sim, a, A, 4);
+  nr_sim_set_strikes(&S.sim, b, B, 1);
+  nr_sim_set_strikes(&S.sim, f, F, 2);
+  nr_sim_set_strikes(&S.sim, h, H, 1);
 }
 #endif
 
@@ -730,7 +793,11 @@ static void start_sim(void) {
 #if NR_DUMMIES
   S.sim.waves_on = 0;
   S.sim.hold_alt = 1;
+#if NR_BLADE_SCENE
+  layout_blade();
+#else
   layout_dummies();
+#endif
 #elif NR_LOOK
   S.sim.waves_on = 0;
   S.sim.hold_alt = 1;
@@ -1327,7 +1394,7 @@ static void init(void *user) {
     cw_error("nr: a character's clips do not match its atlas");
     return;
   }
-  S.view = (nr_view){ ((float)SCENE_W / PPU) * 0.5f, S.view_dist, cw_cos(S.pitch), CAMERA_ALLOWANCE };
+  S.view = (nr_view){ ((float)SCENE_W / PPU) * 0.5f, S.view_dist, cw_cos(S.pitch), CAMERA_ALLOWANCE, BLADE_ALLOWANCE };
 #if NR_UI
   ui_init();
   init_audio();

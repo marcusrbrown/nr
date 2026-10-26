@@ -39,6 +39,10 @@
 #define HEAVY_KNOCK_SHARE 0.5f /* a heavy is pushed this share of what a special pushes a grunt */
 #define AI_LANE_SPREAD 0.25f /* enemies stand this far apart in lane round their target */
 #define AI_LANE_SETTLE 0.05f
+#define GUARD_PUSH 0.09f     /* a blocked grunt's hit pushes the blade at this speed, decaying to 0 over GUARD_PUSH_TICKS: 0.45 units */
+#define GUARD_PUSH_TICKS 10
+#define GUARD_PUSH_HEAVY 0.2f /* the heavy's hook: 1.2 units */
+#define GUARD_PUSH_HEAVY_TICKS 12
 
 /* ── the state table ───────────────────────────────────────────────────────────────────────────────────────────── */
 
@@ -57,7 +61,12 @@ typedef struct {
   int32_t next;       /* the state a press during recovery chains to, or -1 */
 } state_def;
 
-/* Lengths follow the clips: ticks = frames * ms * 60 / 1000 (hit1 6 x 60 ms = 21.6, hit3 7 x 60 = 25.2, throw 6 x 80 =
+/* The blade's rows are appended after the shared ones: her sword combo (longer in reach and in total than the brawler's, on
+ * the same chain rule), the dash strike (a sweep that hits what its box meets along 13 ticks of movement), Guard (held, no
+ * length) and the guard flinch. Her specials, jump, jump attack, hurt, knockdown and get-up are the shared states. Lengths
+ * follow the clips where the brawler's do; the blade has no clips yet, so they are starting values.
+ *
+ * Lengths follow the clips: ticks = frames * ms * 60 / 1000 (hit1 6 x 60 ms = 21.6, hit3 7 x 60 = 25.2, throw 6 x 80 =
  * 28.8, hurt 4 x 80 = 19.2, knockdown 8 x 90 = 43.2, getup 6 x 90 = 32.4, dash 6 x 70 = 25.2, special_knockback 9 x 70 =
  * 37.8, special_dash 8 x 60 = 28.8; the grunt's attack 5 x 70 = 21, the heavy's 8 x 130 = 62.4). A melee swing tests
  * for 9 ticks and its state is 18 ticks of cooldown past the startup, as in action2d. An enemy's swing is shorter or
@@ -87,6 +96,12 @@ static const state_def DEF[NR_ST_COUNT] = {
   [NR_ST_ATTACK] = { { "attack", 21, 8, 4 }, SHAPE_BOX, 0.2f, 1.2f, 0.4f, 0.0f, 1.9f, 1, false, 0.05f, 6, -1 },
   [NR_ST_HEAVY_ATTACK] = { { "heavy_attack", 62, 24, 6 }, SHAPE_BOX, 0.2f, 1.7f, 0.45f, 0.0f, 2.1f, 3, true, 0.2f, 12, -1 },
   [NR_ST_STAGGER] = { { "stagger", 60, 0, 0 }, SHAPE_NONE, 0, 0, 0, 0, 0, 0, false, 0, 0, -1 },
+  [NR_ST_BLADE_HIT1] = { { "blade_hit1", 26, 5, 9 }, SHAPE_BOX, 0.2f, 1.9f, 0.3f, 0.7f, 1.9f, 1, false, 0.06f, 6, NR_ST_BLADE_HIT2 },
+  [NR_ST_BLADE_HIT2] = { { "blade_hit2", 26, 5, 9 }, SHAPE_BOX, 0.2f, 1.9f, 0.3f, 0.7f, 1.9f, 1, false, 0.06f, 6, NR_ST_BLADE_HIT3 },
+  [NR_ST_BLADE_HIT3] = { { "blade_hit3", 32, 5, 9 }, SHAPE_BOX, 0.2f, 2.2f, 0.35f, 0.7f, 1.9f, 2, true, 0.18f, 12, -1 },
+  [NR_ST_BLADE_DASH] = { { "blade_dash", 28, 3, 13 }, SHAPE_BOX, -0.3f, 1.4f, 0.3f, 0.0f, 1.9f, 1, false, 0.1f, 8, -1 },
+  [NR_ST_GUARD] = { { "guard", 0, 0, 0 }, SHAPE_NONE, 0, 0, 0, 0, 0, 0, false, 0, 0, -1 },
+  [NR_ST_GUARD_FLINCH] = { { "guard_flinch", 14, 0, 0 }, SHAPE_NONE, 0, 0, 0, 0, 0, 0, false, 0, 0, -1 },
 };
 
 const nr_state_info *nr_state_info_of(int32_t state) { return state >= 0 && state < NR_ST_COUNT ? &DEF[state].info : NULL; }
@@ -126,7 +141,7 @@ static void sfx(nr_sim *s, nr_sfx kind) {
 static void sfx_of_event(nr_sim *s, int32_t kind, int32_t actor, int32_t a) {
   switch (kind) {
     case NR_EV_HIT: sfx(s, s->actor[a].kind == NR_KIND_HERO ? NR_SFX_HURT : NR_SFX_HIT); break;
-    case NR_EV_LAND: sfx(s, NR_SFX_HIT); break;
+    case NR_EV_LAND: case NR_EV_BLOCK: sfx(s, NR_SFX_HIT); break;
     case NR_EV_GRAB: case NR_EV_RELEASE: sfx(s, NR_SFX_GRAB); break;
     case NR_EV_ENTER: if (a == NR_ST_SPECIAL_KNOCKBACK || a == NR_ST_SPECIAL_DASH) sfx(s, NR_SFX_SPECIAL); break;
     case NR_EV_JOIN: case NR_EV_BEGIN: case NR_EV_PICK: sfx(s, NR_SFX_CONFIRM); break;
@@ -322,6 +337,28 @@ static void apply_hit(nr_sim *s, int ai, int ti, const state_def *d) {
   t->knock_left = t->knock_total = d->knock_ticks;
 }
 
+/* A blade that is guarding (and one in the guard flinch with the button still down) blocks what hits her from the front. */
+static bool guarding(const nr_actor *t) {
+  return is_hero(t) && t->hero == NR_HERO_BLADE && (t->state == NR_ST_GUARD || (t->state == NR_ST_GUARD_FLINCH && t->guard_held));
+}
+
+/* The attacker is on `t`'s facing side; one at exactly its x counts as in front. */
+static bool frontal(const nr_actor *a, const nr_actor *t) { return (a->x - t->x) * (float)t->facing >= 0.0f; }
+
+/* A frontal hit on a guarding blade: no hp, no turn, no invulnerability; she is pushed away from the attacker (along
+ * her back when it stands at her x), further by the heavy's hook, into the guard flinch. */
+static void block_hit(nr_sim *s, int ai, int ti, const state_def *d) {
+  nr_actor *a = &s->actor[ai], *t = &s->actor[ti];
+  bool heavy = a->state == NR_ST_HEAVY_ATTACK;
+  float dir = a->x != t->x ? (t->x > a->x ? 1.0f : -1.0f) : -(float)t->facing;
+  a->hit_mask |= 1 << ti;
+  log_event(s, NR_EV_BLOCK, ai, ti, d->damage);
+  enter(s, ti, NR_ST_GUARD_FLINCH);
+  t->knock_x = dir * (heavy ? GUARD_PUSH_HEAVY : GUARD_PUSH);
+  t->knock_z = 0.0f;
+  t->knock_left = t->knock_total = heavy ? GUARD_PUSH_HEAVY_TICKS : GUARD_PUSH_TICKS;
+}
+
 static void resolve_hits(nr_sim *s) {
   for (int ai = 0; ai < s->actor_count; ai++) {
     nr_actor *a = &s->actor[ai];
@@ -340,6 +377,10 @@ static void resolve_hits(nr_sim *s) {
       if (t->invuln > 0) {
         a->hit_mask |= 1 << ti;
         log_event(s, NR_EV_SKIP_INVULN, ai, ti, 0);
+        continue;
+      }
+      if (guarding(t) && frontal(a, t)) {
+        block_hit(s, ai, ti, d);
         continue;
       }
       apply_hit(s, ai, ti, d);
@@ -391,6 +432,7 @@ static void land(nr_sim *s, int i) {
 /* A hero in a state that takes input: move, and start what was pressed. */
 static void hero_free(nr_sim *s, int i, const nr_input *in) {
   nr_actor *a = &s->actor[i];
+  bool blade = a->hero == NR_HERO_BLADE;
   if (in->mx > 0.0f) a->facing = 1;
   else if (in->mx < 0.0f) a->facing = -1;
   if (in->special) {
@@ -398,7 +440,8 @@ static void hero_free(nr_sim *s, int i, const nr_input *in) {
     enter(s, i, a->variant ? NR_ST_SPECIAL_DASH : NR_ST_SPECIAL_KNOCKBACK);
     return;
   }
-  if (in->grab) { enter(s, i, NR_ST_GRAB); return; }
+  /* the grab button grabs for the brawler and holds Guard for the blade */
+  if (blade ? a->guard_held : in->grab) { enter(s, i, blade ? NR_ST_GUARD : NR_ST_GRAB); return; }
   if (in->jump) {
     float speed = a->state == NR_ST_RUN ? RUN_SPEED : WALK_SPEED;
     enter(s, i, NR_ST_JUMP);
@@ -406,8 +449,8 @@ static void hero_free(nr_sim *s, int i, const nr_input *in) {
     a->vy = JUMP_VY;
     return;
   }
-  if (in->attack) { enter(s, i, NR_ST_HIT1); return; }
-  if (in->dash) { enter(s, i, NR_ST_DASH); return; }
+  if (in->attack) { enter(s, i, blade ? NR_ST_BLADE_HIT1 : NR_ST_HIT1); return; }
+  if (in->dash) { enter(s, i, blade ? NR_ST_BLADE_DASH : NR_ST_DASH); return; }
   if (in->tap != 0) {
     if (in->tap == a->last_tap_dir && s->ticks - a->last_tap_tick <= RUN_WINDOW) a->run_dir = in->tap;
     a->last_tap_dir = in->tap;
@@ -435,6 +478,7 @@ static void end_state(nr_sim *s, int i) {
       enter(s, i, a->hp <= 0 ? NR_ST_DEAD : NR_ST_GETUP);
       if (a->state == NR_ST_DEAD && is_hero(a)) hero_died(s, i);
       break;
+    case NR_ST_GUARD_FLINCH: enter(s, i, a->guard_held ? NR_ST_GUARD : NR_ST_IDLE); break;
     default: enter(s, i, NR_ST_IDLE); break;
   }
 }
@@ -457,7 +501,7 @@ static void stand_at_edge(nr_sim *s, int i) {
   static const float LANE[NR_PLAYERS] = { 0.6f, -0.6f };
   nr_actor *a = &s->actor[i];
   const arena *ar = s->arena;
-  float lane = LANE[i], x = clampf(s->cam_x - nr_sim_view_half(s, lane) + RESPAWN_MARGIN, ar->x_min, ar->x_max);
+  float lane = LANE[i], x = clampf(s->cam_x - nr_sim_view_half(s, lane, nr_sim_allowance(s, i)) + RESPAWN_MARGIN, ar->x_min, ar->x_max);
   while (arena_blocked(ar, x, lane) && x < ar->x_max) x += 0.5f;
   a->x = x;
   a->lane = lane;
@@ -543,7 +587,7 @@ static void update_actor(nr_sim *s, int i, const nr_input *in) {
         enemy_ai(s, i);
       }
       break;
-    case NR_ST_HIT1: case NR_ST_HIT2: case NR_ST_HIT3:
+    case NR_ST_HIT1: case NR_ST_HIT2: case NR_ST_HIT3: case NR_ST_BLADE_HIT1: case NR_ST_BLADE_HIT2: case NR_ST_BLADE_HIT3:
       if (in && in->attack && d->next >= 0 && a->tick >= d->info.startup + d->info.active) enter(s, i, d->next);
       break;
     case NR_ST_JUMP:
@@ -582,6 +626,17 @@ static void update_actor(nr_sim *s, int i, const nr_input *in) {
     case NR_ST_SPECIAL_DASH:
       if (a->tick >= d->info.startup && a->tick < d->info.startup + d->info.active) move_actor(s, i, (float)a->facing * SPECIAL_DASH_SPEED, 0.0f);
       break;
+    case NR_ST_BLADE_DASH:
+      if (a->tick >= d->info.startup && a->tick < d->info.startup + d->info.active) move_actor(s, i, (float)a->facing * DASH_SPEED, 0.0f);
+      break;
+    case NR_ST_GUARD:
+      /* held: she cannot move, attack, jump or dash; move input turns her in place; letting go of the button ends it */
+      if (in) {
+        if (in->mx > 0.0f) a->facing = 1;
+        else if (in->mx < 0.0f) a->facing = -1;
+      }
+      if (!a->guard_held) enter(s, i, NR_ST_IDLE);
+      break;
     case NR_ST_THROWN:
       if (a->tick >= 1) {
         a->y += a->vy;
@@ -610,9 +665,14 @@ static void update_actor(nr_sim *s, int i, const nr_input *in) {
 
 /* ── leash and camera ──────────────────────────────────────────────────────────────────────────────────────────── */
 
-float nr_sim_view_half(const nr_sim *s, float lane) {
+float nr_sim_view_half(const nr_sim *s, float lane, float allowance) {
   float depth = s->view.distance - lane * s->view.cos_pitch;
-  return s->view.half_width * depth / s->view.distance - s->view.allowance;
+  return s->view.half_width * depth / s->view.distance - allowance;
+}
+
+float nr_sim_allowance(const nr_sim *s, int i) {
+  const nr_actor *a = &s->actor[i];
+  return is_hero(a) && a->hero == NR_HERO_BLADE ? s->view.blade_allowance : s->view.allowance;
 }
 
 /* A hero the camera follows: present, its pad plugged in, alive. */
@@ -627,7 +687,7 @@ static void step_camera(nr_sim *s) {
   int n = 0;
   for (int i = 0; i < NR_PLAYERS; i++) {
     if (!follows(&s->actor[i])) continue;
-    float h = nr_sim_view_half(s, s->actor[i].lane);
+    float h = nr_sim_view_half(s, s->actor[i].lane, nr_sim_allowance(s, i));
     if (s->actor[i].x - h > lo) lo = s->actor[i].x - h;
     if (s->actor[i].x + h < hi) hi = s->actor[i].x + h;
     mid += s->actor[i].x;
@@ -650,7 +710,7 @@ static uint32_t checksum_of(const nr_sim *s, uint32_t h) {
     float f[8] = { a->x, a->lane, a->y, a->vy, a->vx, a->knock_x, a->knock_z, 0.0f };
     int32_t n[28] = { a->knock_left, a->knock_total, a->facing, a->state, a->tick, a->hp, a->invuln, a->team, a->hit_mask, a->holding,
                       a->held_by, a->grabbable, a->present, a->variant, a->last_tap_dir, a->last_tap_tick, a->run_dir, a->kind, a->target, a->away,
-                      a->respawn, a->ai_wait, a->flinch_wait, a->detour, a->hero, 0, 0, 0 };
+                      a->respawn, a->ai_wait, a->flinch_wait, a->detour, a->hero, a->guard_held, 0, 0 };
     h = fold(h, f, sizeof f);
     h = fold(h, n, sizeof n);
   }
@@ -984,6 +1044,8 @@ void nr_sim_step(nr_sim *s, const nr_input input[NR_PLAYERS]) {
     /* a player that confirmed this tick stands up with nothing pressed */
     eff[p] = s->actor[p].away ? &idle_input : (joined & (1u << p)) ? &fresh_input : &input[p];
   }
+  /* the blade's Guard is held by the button: the tick's updates and hits read it from here */
+  for (int p = 0; p < NR_PLAYERS; p++) s->actor[p].guard_held = s->actor[p].hero == NR_HERO_BLADE && eff[p]->grab_held ? 1 : 0;
   float before[NR_SIM_MAX_ACTORS];
   for (int i = 0; i < s->actor_count; i++) {
     nr_actor *a = &s->actor[i];
@@ -1002,7 +1064,7 @@ void nr_sim_step(nr_sim *s, const nr_input input[NR_PLAYERS]) {
   for (int i = 0; i < s->actor_count; i++) {
     nr_actor *a = &s->actor[i];
     if (!a->present || a->kind == NR_KIND_DUMMY || a->state == NR_ST_DEAD || (s->passive && !is_hero(a))) continue;
-    float h = nr_sim_view_half(s, a->lane), x = clampf(a->x, s->cam_x - h, s->cam_x + h);
+    float h = nr_sim_view_half(s, a->lane, nr_sim_allowance(s, i)), x = clampf(a->x, s->cam_x - h, s->cam_x + h);
     if (arena_blocked(s->arena, x, a->lane)) a->x = before[i];
     else a->x = x;
   }

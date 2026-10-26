@@ -13,7 +13,7 @@ static void spawn_spot(nr_sim *s, float *x, float *lane) {
   int step = cw_rng_int(&s->rng, 0, 16);
   float span = ar->lane_max - ar->lane_min - 0.4f;
   float l = ar->lane_min + 0.2f + (float)step * span / 16.0f;
-  float h = nr_sim_view_half(s, l);
+  float h = nr_sim_view_half(s, l, s->view.allowance);
   float px = right ? s->cam_x + h : s->cam_x - h;
   px = px < ar->x_min ? ar->x_min : px > ar->x_max ? ar->x_max : px;
   if (arena_blocked(ar, px, l)) l = ar->lane_max - 0.3f;

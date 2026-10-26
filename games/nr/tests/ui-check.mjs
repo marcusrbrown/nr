@@ -42,7 +42,7 @@ import { createHash } from 'node:crypto';
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { nativeWgpu } from './capture-lib.mjs';
-import { generate } from './gen-input-unit7.mjs';
+import { botRows, scriptText } from './gen-input-waves.mjs';
 import { ROOT } from './look-lib.mjs';
 
 const argv = process.argv.slice(2);
@@ -76,13 +76,13 @@ const define = (s, name) => +s.match(new RegExp(`#define ${name} ([0-9.]+)`))[1]
 const LIVES = define(simH, 'NR_LIVES_PER_PLAYER'), GRACE = define(simH, 'NR_UPGRADE_GRACE'), PRESENCE = define(simH, 'NR_PRESENCE_TICKS');
 const MARGIN = define(simC, 'RESPAWN_MARGIN'), PPU = define(mainC, 'PPU'), DESIGN_W = define(mainC, 'DESIGN_W'), DESIGN_H = define(mainC, 'DESIGN_H'), SCALE = define(mainC, 'PIXEL_SCALE');
 const CONFIRM_DELAY = define(mainC, 'BOT_CONFIRM_DELAY');
-const FOV = define(mainC, 'FOV_DEG'), PITCH = define(mainC, 'PITCH_DEG'), ALLOWANCE = define(mainC, 'CAMERA_ALLOWANCE');
+const FOV = define(mainC, 'FOV_DEG'), PITCH = define(mainC, 'PITCH_DEG'), ALLOWANCE = define(mainC, 'CAMERA_ALLOWANCE'), BLADE_ALLOWANCE = define(mainC, 'BLADE_ALLOWANCE');
 const voiceCaps = Object.fromEntries([...mainC.matchAll(/\[NR_SFX_([A-Z]+)\] = \{ "audio\/(\w+)\.wav", (\d+) \}/g)].map((m) => [m[1], { file: `${m[2]}.wav`, maxVoices: +m[3] }]));
 
 /** the half width of the frame at `lane`, less the camera's allowance, as nr_sim_view_half computes it from main.c's camera constants */
-function viewHalf(lane) {
+function viewHalf(lane, allowance = ALLOWANCE) {
   const tanHalf = Math.tan((FOV * 0.5 * Math.PI) / 180), dist = (DESIGN_H / SCALE / PPU) / (2 * tanHalf), cosP = Math.cos((PITCH * Math.PI) / 180);
-  return (DESIGN_W / SCALE / PPU) * 0.5 * (dist - lane * cosP) / dist - ALLOWANCE;
+  return (DESIGN_W / SCALE / PPU) * 0.5 * (dist - lane * cosP) / dist - allowance;
 }
 
 // ── the scripts of the flow ─────────────────────────────────────────────────────────────────────────────────────────
@@ -118,7 +118,45 @@ function script(presses, { pad2From = 1, pad2Until = Infinity, last } = {}) {
 }
 const writeScript = (name, rows) => { const f = join(OUT, 'input', name); writeFileSync(f, rowsText(rows)); return f; };
 mkdirSync(join(ROOT, 'out/unit7/input'), { recursive: true }); // where the generator keeps the bots' runs
-const GEN = generate();
+
+const FULL_N = 2000; // the blade's bot clears the street at 1816; its back press comes 300 ticks later
+/** The scripts of gen-input-unit7.mjs, made from the bots as they play now. The blade clears the street faster than the brawler,
+ * so the full run is FULL_N ticks (the clear screen, before the bot's back press): the scripts cut from it follow the pause. */
+function makeScripts() {
+  const files = {};
+  const compose = (rows, cut, hand, p1From) => {
+    const ev = [...rows.filter((r) => r.frame <= cut).map((r) => ({ frame: r.frame, p0: r.buttons, p1: r.pad2?.buttons ?? [] })), ...hand].sort((a, b) => a.frame - b.frame);
+    const out = [];
+    let p0 = [], p1 = [];
+    for (const e of ev) {
+      p0 = e.p0 ?? p0;
+      p1 = e.p1 ?? p1;
+      const row = { frame: e.frame, buttons: p0, ...(e.frame >= p1From ? { pad2: { buttons: p1 } } : {}) };
+      if (out.length && out[out.length - 1].frame === e.frame) out[out.length - 1] = row; else out.push(row);
+    }
+    return out;
+  };
+  const phaseTick = (st, phase) => {
+    const e = st['nr.events'];
+    for (let i = 0; i < st['nr.event_count']; i++) if (e[i * 5 + 1] === EV.PHASE && e[i * 5 + 3] === phase) return e[i * 5];
+    throw new Error(`no phase ${phase} in the run`);
+  };
+  const press = (frame, who, ...buttons) => [{ frame, [who]: buttons }, { frame: frame + 2, [who]: [] }];
+  const full = botRows('nr_botfull', FULL_N);
+  files['input-2p-full.json'] = scriptText(full.rows);
+  const T0 = phaseTick(full.st, PH.UPGRADE);
+  files['input-upgrade.json'] = scriptText(compose(full.rows, T0, [{ frame: T0 + 1, p0: [], p1: [] }, ...press(T0 + 5, 'p1', 'start'), ...press(T0 + 10, 'p0', 'right'), ...press(T0 + 40, 'p1', 'right'),
+    ...press(T0 + 100, 'p0', 'north'), ...press(T0 + 140, 'p1', 'north'), { frame: T0 + 260, p0: [], p1: [] }], 0));
+  files['input-upgrade-tie.json'] = scriptText(compose(full.rows, T0, [{ frame: T0 + 1, p0: [], p1: [] }, { frame: T0 + 40, p0: ['left'], p1: ['right'] }, { frame: T0 + 42, p0: [], p1: [] },
+    ...press(T0 + 100, 'p0', 'north'), ...press(T0 + 140, 'p1', 'north'), { frame: T0 + 260, p0: [], p1: [] }], 0));
+  const solo = botRows('nr_botsolo', 1500), TS0 = phaseTick(solo.st, PH.UPGRADE);
+  files['input-upgrade-join.json'] = scriptText(compose(solo.rows, TS0, [{ frame: TS0 + 1, p0: [], p1: [] }, ...press(TS0 + 20, 'p1', 'start'), ...press(TS0 + 60, 'p0', 'right'), ...press(TS0 + 100, 'p1', 'north'),
+    { frame: TS0 + 220, p0: [], p1: [] }], TS0 + 20));
+  const J0 = 200;
+  files['input-join-mid.json'] = scriptText(compose(solo.rows, 800, [...press(J0, 'p1', 'start'), ...press(J0 + 60, 'p1', 'start'), ...press(J0 + 80, 'p0', 'start')], J0));
+  return files;
+}
+const GEN = makeScripts();
 const gen = (name) => JSON.parse(GEN[name]);
 const genFile = (name) => writeScript(`gen-${name}`, gen(name));
 
@@ -150,7 +188,6 @@ const pos = (st, i) => [st['nr.hero_pos'][i * 3], st['nr.hero_pos'][i * 3 + 1]];
 const pauseTick = (events) => ofKind(events, 'PHASE', (e) => e.a === PH.UPGRADE)[0]?.tick;
 
 // ── title ───────────────────────────────────────────────────────────────────────────────────────────────────────────
-const FULL_N = 2300;
 const FULL_IN = genFile('input-2p-full.json');
 const full = run(FULL_N, FULL_IN, 'full');
 const fev = decode(full.st);
@@ -221,17 +258,28 @@ let TP;
   const before = run(JC - 1, MID_IN, 'mid').st, at = run(JC, MID_IN, 'mid').st;
   const joins = ofKind(ev, 'JOIN', (e) => e.actor === 1), spawns = ofKind(ev, 'SPAWN', (e) => e.tick > JC), after = spawns.map((e) => e.b);
   const n0 = after.filter((t) => t === 0).length, n1 = after.filter((t) => t === 1).length;
-  const [x, lane] = pos(at, 1), want = at['nr.cam_x'] - viewHalf(lane) + MARGIN;
+  const [x, lane] = pos(at, 1), want = at['nr.cam_x'] - viewHalf(lane, BLADE_ALLOWANCE) + MARGIN;
   const alternates = after.every((t, i) => i === 0 || t !== after[i - 1] || spawns[i].tick - spawns[i - 1].tick > 0) && Math.abs(n0 - n1) <= 1 && n0 + n1 === after.length;
   const ok = joins.length === 1 && joins[0].tick === JC && joins[0].a === before['nr.lives'] + LIVES && joins[0].b === PH.FIGHT && before['nr.players'] === 1 && at['nr.players'] === 2 &&
     before['nr.actor_present'][1] === 0 && at['nr.actor_present'][1] === 1 && near(x, want, 0.02) && x < at['nr.cam_x'] - 3 && spawns.length >= 4 && alternates && n0 > 0 && n1 > 0;
-  record('AE3 mid-fight join', ok, `solo, ${before['nr.lives']} lives; pad 2 starts at tick ${J} and confirms at ${JC}: player 2 stands at x ${x.toFixed(3)} (left edge of the frame: camera ${at['nr.cam_x'].toFixed(3)} - half-width ${viewHalf(lane).toFixed(3)} + ${MARGIN} = ${want.toFixed(3)}), the pool goes ${before['nr.lives']} -> ${at['nr.lives']} (+${LIVES}), players 1 -> 2; the ${spawns.length} spawns after it target ${after.join(',')} (${n0} to player 1, ${n1} to player 2)`,
+  record('AE3 mid-fight join', ok, `solo, ${before['nr.lives']} lives; pad 2 starts at tick ${J} and confirms at ${JC}: player 2 (the hero left, the blade) stands at x ${x.toFixed(3)} (left edge of the frame: camera ${at['nr.cam_x'].toFixed(3)} - half-width ${viewHalf(lane, BLADE_ALLOWANCE).toFixed(3)} + ${MARGIN} = ${want.toFixed(3)}), the pool goes ${before['nr.lives']} -> ${at['nr.lives']} (+${LIVES}), players 1 -> 2; the ${spawns.length} spawns after it target ${after.join(',')} (${n0} to player 1, ${n1} to player 2)`,
     { joins, spawnTargets: after, x, want, artifact: 'join-events.json' });
   const igns = ofKind(ev, 'START_IGNORED'), joinAll = ofKind(ev, 'JOIN');
   const okDup = joinAll.length === 2 && igns.length === 2 && igns[0].actor === 1 && igns[0].tick === J + 60 && igns[1].actor === 0 && igns[1].tick === J + 80 && m.st['nr.joins'] === 1 && m.st['nr.ignored_starts'] === 2 && m.st['nr.players'] === 2;
   record('no duplicate', okDup, `start from pad 2 again at tick ${J + 60} and from pad 1 at ${J + 80} (both in) join nobody: ${joinAll.length} joins in all (player 1 at the title, player 2 once), ${igns.length} starts logged as ignored (actors ${igns.map((e) => e.actor)}), players ${m.st['nr.players']}, mid-run joins ${m.st['nr.joins']}`,
     { ignored: igns, artifact: 'join-events.json' });
   writeFileSync(join(OUT, 'join-events.json'), `${JSON.stringify({ joinTick: J, events: ev.filter((e) => ['JOIN', 'START_IGNORED', 'SPAWN', 'RESPAWN', 'PHASE'].includes(e.kind)) }, null, 2)}\n`);
+}
+
+// ── the frame's edge per hero ───────────────────────────────────────────────────────────────────────────────────────
+{
+  const J = 125, JC = J + CONFIRM_DELAY;
+  const rows = writeScript('input-allowance.json', script([{ f: 21, p0: ['start'] }, { f: 25, p0: ['right'] }, { f: 29, p0: ['west'] }, { f: 61, p0: ['start'] }, { f: J, p1: ['start'] }, { f: JC, p1: ['west'] }], { last: 300 }));
+  const before = run(JC - 1, rows, 'allow').st, at = run(JC, rows, 'allow').st, ev = decode(run(JC + 1, rows, 'allow').st);
+  const [x, lane] = pos(at, 1), want = at['nr.cam_x'] - viewHalf(lane, ALLOWANCE) + MARGIN, blade = at['nr.cam_x'] - viewHalf(lane, BLADE_ALLOWANCE) + MARGIN;
+  const lock = ofKind(ev, 'LOCK', (e) => e.actor === 1);
+  const ok = before['nr.actor_hero'][0] === 1 && at['nr.actor_hero'][1] === 0 && lock.length === 1 && lock[0].a === 0 && near(x, want, 0.02) && !near(x, blade, 0.1) && BLADE_ALLOWANCE > ALLOWANCE;
+  record('allowance per hero', ok, `player 1 is the blade; a brawler joins at the left edge of the frame with the brawler's allowance ${ALLOWANCE}: x ${x.toFixed(3)} (camera ${at['nr.cam_x'].toFixed(3)} - half-width ${viewHalf(lane, ALLOWANCE).toFixed(3)} + ${MARGIN} = ${want.toFixed(3)}), not where the blade's ${BLADE_ALLOWANCE} would put it (${blade.toFixed(3)}); the blade joiners of the other scenarios stand at the blade's`, { x, want, blade, artifact: 'ui-report.json' });
 }
 
 // ── full run ────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -249,22 +297,22 @@ let TP;
 // ── clear -> title, game over ───────────────────────────────────────────────────────────────────────────────────────
 {
   const rows = gen('input-2p-full.json').filter((r) => r.frame <= FULL_N);
-  const withBack = [...rows, { frame: 2400, buttons: ['start'], pad2: { buttons: [] } }, { frame: 2402, buttons: ['back'], pad2: { buttons: [] } }, { frame: 2404, buttons: [], pad2: { buttons: [] } }];
+  const withBack = [...rows, { frame: 1900, buttons: ['start'], pad2: { buttons: [] } }, { frame: 1902, buttons: ['back'], pad2: { buttons: [] } }, { frame: 1904, buttons: [], pad2: { buttons: [] } }];
   const f1 = join(OUT, 'input-clear-back.json');
   writeFileSync(f1, `${JSON.stringify(withBack)}\n`);
-  const before = run(2401, f1, 'clearback').st, after = run(2450, f1, 'clearback').st;
-  const clearEv = decode(run(2401, f1, 'clearback').st);
-  const ok = before['nr.phase'] === PH.CLEAR && before['nr.start_refused'] === 1 && ofKind(clearEv, 'START_REFUSED').length === 1 && ofKind(clearEv, 'START_REFUSED')[0].tick === 2400 && after['nr.phase'] === PH.TITLE && after['nr.players'] === 0 && after['nr.lives'] === 0 && after['nr.wave'] === 0 && after['nr.ticks'] === 2450 && after['nr.cleared'] === 0;
-  record('clear -> title', ok, `the clear screen at tick 2401 (phase ${before['nr.phase']}) refuses the start at 2400 (counted ${before['nr.start_refused']}, logged); back at 2402 returns to the title: phase ${after['nr.phase']}, players ${after['nr.players']}, lives ${after['nr.lives']}, wave ${after['nr.wave']}, cleared ${after['nr.cleared']}, the tick counter on at ${after['nr.ticks']}`, { artifact: 'ui-report.json' });
+  const before = run(1901, f1, 'clearback').st, after = run(1950, f1, 'clearback').st;
+  const clearEv = decode(run(1901, f1, 'clearback').st);
+  const ok = before['nr.phase'] === PH.CLEAR && before['nr.start_refused'] === 1 && ofKind(clearEv, 'START_REFUSED').length === 1 && ofKind(clearEv, 'START_REFUSED')[0].tick === 1900 && after['nr.phase'] === PH.TITLE && after['nr.players'] === 0 && after['nr.lives'] === 0 && after['nr.wave'] === 0 && after['nr.ticks'] === 1950 && after['nr.cleared'] === 0;
+  record('clear -> title', ok, `the clear screen at tick 1901 (phase ${before['nr.phase']}) refuses the start at 1900 (counted ${before['nr.start_refused']}, logged); back at 1902 returns to the title: phase ${after['nr.phase']}, players ${after['nr.players']}, lives ${after['nr.lives']}, wave ${after['nr.wave']}, cleared ${after['nr.cleared']}, the tick counter on at ${after['nr.ticks']}`, { artifact: 'ui-report.json' });
 
 
   // title return unlocks both heroes: the blade is free for the first player to ask for it again
-  const rows2 = [...withPress(withPress(withPress(JSON.parse(JSON.stringify(withBack)), 2410, 'p0', ['start']), 2414, 'p0', ['right']), 2418, 'p0', ['west'])];
+  const rows2 = [...withPress(withPress(withPress(JSON.parse(JSON.stringify(withBack)), 1910, 'p0', ['start']), 1914, 'p0', ['right']), 1918, 'p0', ['west'])];
   const f1b = join(OUT, 'input-clear-back-pick.json');
   writeFileSync(f1b, rowsText(rows2));
-  const gone = run(2403, f1b, 'clearback2').st, again2 = run(2440, f1b, 'clearback2').st, ev2 = decode(again2).filter((e) => e.tick > 2402);
+  const gone = run(1903, f1b, 'clearback2').st, again2 = run(1940, f1b, 'clearback2').st, ev2 = decode(again2).filter((e) => e.tick > 1902);
   const okLock = before['nr.hero_lock'] === 3 && gone['nr.hero_lock'] === 0 && gone['nr.refused_confirms'] === 0 && again2['nr.hero_lock'] === 2 && again2['nr.actor_hero'][0] === 1 && again2['nr.players'] === 1 && ofKind(ev2, 'LOCK').length === 1 && ofKind(ev2, 'REFUSED').length === 0;
-  record('title return unlocks', okLock, `the clear screen holds both heroes (lock mask ${before['nr.hero_lock']}); back at 2402 clears the mask (${gone['nr.hero_lock']}); player 1 then asks for the blade (start 2410, right 2414, attack 2418) and gets it at once: lock mask ${again2['nr.hero_lock']}, hero ${again2['nr.actor_hero'][0]}, no refusal`, { artifact: 'ui-report.json' });
+  record('title return unlocks', okLock, `the clear screen holds both heroes (lock mask ${before['nr.hero_lock']}); back at 1902 clears the mask (${gone['nr.hero_lock']}); player 1 then asks for the blade (start 1910, right 1914, attack 1918) and gets it at once: lock mask ${again2['nr.hero_lock']}, hero ${again2['nr.actor_hero'][0]}, no refusal`, { artifact: 'ui-report.json' });
 
   // game over: player 1 alone, left to be beaten; start at the end is refused, back returns to the title, a start there joins again
   const idle = [{ frame: 1, buttons: [], pad2: { buttons: [] } }, { frame: 20, buttons: ['start'] }, { frame: 22, buttons: [] }, { frame: 24, buttons: ['west'] }, { frame: 26, buttons: [] }, { frame: 60, buttons: ['start'] }, { frame: 62, buttons: [] }, { frame: 4300, buttons: ['start'] }, { frame: 4302, buttons: [] },
@@ -321,7 +369,7 @@ const HERO = { BRAWLER: 0, BLADE: 1 };
   const at = (t) => run(t, MIDP, 'pickmid').st, m = run(320, MIDP, 'pickmid'), ev = decode(m.st);
   const before = at(J - 1), sel = at(J + 6), refusedAt = at(J + 9), waiting = at(J + 59), joined = at(J + 60), later = at(320);
   const sp = ofKind(ev, 'SPAWN', (e) => e.tick > J && e.tick < J + 60), lock = ofKind(ev, 'LOCK', (e) => e.actor === 1), ref = ofKind(ev, 'REFUSED', (e) => e.actor === 1), joinEv = ofKind(ev, 'JOIN', (e) => e.actor === 1);
-  const [x, lane] = pos(joined, 1), want = joined['nr.cam_x'] - viewHalf(lane) + MARGIN;
+  const [x, lane] = pos(joined, 1), want = joined['nr.cam_x'] - viewHalf(lane, BLADE_ALLOWANCE) + MARGIN;
   const targetsP2 = (st) => st['nr.actor_target'].map((t, i) => (i >= 2 && st['nr.actor_present'][i] && t === 1 ? i : -1)).filter((i) => i >= 0);
   const ok = before['nr.players'] === 1 && before['nr.lives'] === LIVES && sel['nr.select_active'].join() === '0,1' && sel['nr.actor_present'][1] === 0 && sel['nr.players'] === 1 && sel['nr.lives'] === LIVES && sel['nr.joins'] === 0 &&
     refusedAt['nr.select_cursor'][1] === HERO.BLADE && refusedAt['nr.refused_confirms'] === 1 && refusedAt['nr.actor_present'][1] === 0 && refusedAt['nr.lives'] === LIVES &&
@@ -369,7 +417,7 @@ const HERO = { BRAWLER: 0, BLADE: 1 };
 
 // ── glyphs ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 {
-  const windows = [['frame 0 (control)', 0, 4], ['title and joins', 1, 80], ['fight', 400, 60], ['upgrade pause', TP + 1, 60], ['clear screen', 2200, 90]];
+  const windows = [['frame 0 (control)', 0, 4], ['title and joins', 1, 80], ['fight', 400, 60], ['upgrade pause', TP + 1, 60], ['clear screen', 1830, 90]];
   const bakes = [];
   for (const [label, start, n] of windows) {
     const tag = `trace-${start}`, file = join(OUT, `${tag}.trace.json`);

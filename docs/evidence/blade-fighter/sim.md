@@ -51,7 +51,8 @@ byte-identical to `notitle-baseline.json`. A script on `nr`, `nr_botfull` or `nr
 | `input-upgrade.json` | `nr` | title-flow |
 | `input-upgrade-tie.json` | `nr` | title-flow |
 | `input-upgrade-join.json` | `nr`, `nr_botsolo` | title-flow |
-| `input-pick.json` (new) | `nr` | title-flow |
+| `input-pick.json` (Unit 3) | `nr` | title-flow |
+| `input-blade.json` (Unit 4) | `nr_blade` (`NR_DUMMIES` + `NR_BLADE_SCENE`) | no-title |
 
 The five committed title-flow scripts predate the pick flow: their Start presses now open a selection that nothing confirms, so they
 never leave the title. They are regenerated from the bots in Unit 7 (`gen-input-unit7.mjs`); until then `ui-check.mjs` runs the scripts
@@ -74,3 +75,75 @@ script ends on 1523572666 (simulation checksum 355102718) instead of 1922784415 
 Whitelist copies that list `nr.actor_present` and so need the same five entries: `games/nr/tests/brawler.mjs`,
 `games/nr/tests/waves-hosts.mjs`, `games/nr/tests/ui-captures.mjs`, `games/nr/tests/look-captures.mjs` and `tests/gates.json`
 (its `fields` arrays). `sim-check.mjs` and `ui-check.mjs` read the debug state whole and need no change.
+
+## Unit 4: the blade's moveset and Guard
+
+### Rows and numbers (starting values; no blade clips exist yet)
+
+Six states are appended after `NR_ST_STAGGER`, in the existing `DEF` row format (`sim-check.mjs` and `enemies-check.mjs` parse them by regex):
+
+| State | length / startup / active | reach (x0..x1) | damage | notes |
+| --- | --- | --- | --- | --- |
+| `blade_hit1` | 26 / 5 / 9 | 0.2 .. 1.9 | 1 | brawler hit1: 22 / 4 / 9, 0.2 .. 1.3 |
+| `blade_hit2` | 26 / 5 / 9 | 0.2 .. 1.9 | 1 | chains from hit1 on a recovery tick, as the brawler's |
+| `blade_hit3` | 32 / 5 / 9 | 0.2 .. 2.2 | 2, knocks down | brawler hit3: 25 / 4 / 9, 0.2 .. 1.5; total 84 ticks against 69 |
+| `blade_dash` | 28 / 3 / 13 | -0.3 .. 1.4 | 1 | moves 0.2 a tick on its 13 active ticks (2.6 units), so the swept box hits each enemy on its path once |
+| `guard` | held (0) | | | entered on the held Grab; ends the tick the button is up; move input only turns her |
+| `guard_flinch` | 14 | | | returns to `guard` if Grab is still down, else to idle |
+
+Her specials, jump, jump attack (`jumpkick`), hurt, knockdown and get-up are the shared states. `hero_free` picks the entry state by
+hero; the grab button grabs for the brawler and holds Guard for the blade (`guard_held`, hashed in `n[]` slot 25, built from
+`nr_input.grab_held`). The block check sits in `resolve_hits` before `apply_hit`: a frontal hit (attacker on her facing side, an
+attacker at exactly her x counts) on a guarding blade, or on one in the flinch with Grab down, costs no hp, does not turn her, grants
+no invulnerability, and pushes her away from the attacker (along her back for a same-x attacker) into the flinch: `GUARD_PUSH` 0.09 x 10
+ticks = 0.495 units for a grunt, `GUARD_PUSH_HEAVY` 0.2 x 12 = 1.3 units for the heavy's hook (2.6 times as far). A rear hit goes through
+`apply_hit`. A flinch with Grab released is not a block: the hit lands. New event `NR_EV_BLOCK` (actor attacker, a blocker, b the hp the hit
+would have taken), appended after `NR_EV_DROPPED`; it asks for the hit sound.
+
+### Camera margin
+
+`nr_sim_view_half(s, lane, allowance)` takes the allowance; `nr_sim_allowance(s, i)` gives the blade's `blade_allowance` to a player
+holding the blade and the view's `allowance` (1.2) to everyone else. The checks that name the left-edge respawn and the leash read both.
+
+- Provisional blade allowance: **`BLADE_ALLOWANCE` 1.6** in `main.c` (her third hit reaches 2.2 units, and there is no atlas to measure). Unit 5
+  replaces it from her widest frame; `ui-check.mjs` and `sim-check.mjs` read the macro from `main.c`.
+
+### Stand-in for the blade's visuals
+
+Chosen: the blade actor reuses the brawler's visuals. `VIS_HERO` maps `blade_hit1..3` to hit1..3, `blade_dash` to dash, `guard` to the
+idle's first frame and `guard_flinch` to hurt. No asset is touched, no compile switch; Unit 5 gives her her own atlas and tables. The
+second player's hero sheet is still chosen by player (`hero_p2`), not by hero.
+
+### The bot
+
+`bot_choose` guards a blade: when a grunt or heavy within reach is in its swing and the hit ticks have not passed, the blade holds Grab
+(with a direction toward it, which turns her in Guard) and lets go when the threat has gone; otherwise the sword combo (hit1 to hit3 on
+the recovery window), the knockback special on a crowd or a heavy and no grab attempt. `nr_bot` with `-DNR_BLADE_MASK=3` (two blades) clears
+all four waves with 17 guards, 12 blocked hits and 4 landed; no grab, throw or brawler hit is entered.
+
+### Test build
+
+`nr_blade` (CMake, `NR_DUMMIES` + `NR_BLADE_SCENE`, blade as player 1, brawler as player 2): nine 99 hp dummies that do not grab,
+scheduled punches and a hook, walked through by `input-blade.json`. The swing ticks are in `layout_blade` (`main.c`) and
+`STRIKE` (`sim-check.mjs`).
+
+### Verification
+
+All on this machine's native binary on WebGPU, `CW_TEST_GPU=desktop`:
+
+- `node games/nr/tests/sim-check.mjs --out out/blade-sim/sim`: 39 scenarios passed (the earlier ones, the Unit 3 no-title proof and hero control, the Unit 4 blade scenarios).
+- `node games/nr/tests/ui-check.mjs --out out/blade-sim/ui`: 20 scenarios passed.
+- The cart (build/cart-wgpu, romdev session `nr-blade-sim`): `input-blade.json` on `nr_blade` ends on checksum 1935924409 / simulation checksum 1216389922 at tick 720, the native run's numbers.
+- `scroll-check`, `stage-check`, `lit-side-check` on fresh captures, `reach-check`, `depth-check`, `clips-check`, `enemies-check`, `fx-check`,
+  `hero-variant-check`, `ordering-check`, `title-contrast-check`: exit 0.
+- `gate.mjs` for the five `nr-*-chromium` gates (native against headless Chromium on build/cart): all pass. `gate-strict.mjs`: `nr-waves-chromium` and
+  `nr-combat-chromium` pass with their goldens; `nr-2p-full`, `nr-join-mid` and `nr-upgrade` fail on goldens only (below).
+
+### For Unit 7
+
+- Goldens that move (title-flow, the old scripts do not leave the title): `nr-2p-full`, `nr-join-mid`, `nr-upgrade` (and anything built from `input-upgrade*.json`).
+  `gate-strict.mjs` reports `nr.checksum`, `nr.sim_checksum`, `nr.wave`, `nr.special_variant`, `nr.actor_hp`, `nr.actor_state` and the pick as not the golden;
+  native and the cart still agree with each other.
+- New whitelist entries: see Unit 3 (`nr.actor_hero`, `nr.select_active`, `nr.select_cursor`, `nr.hero_lock`, `nr.refused_confirms`). Unit 4 adds no field.
+- New event kind `BLOCK` (after `DROPPED`): any events decoder with a fixed list needs it.
+- New app `nr_blade` (`input-blade.json`, no-title): a gate entry and a golden if Unit 7 wants one.

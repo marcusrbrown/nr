@@ -200,7 +200,7 @@ flowchart LR
 
 **Verification:** pick scenarios pass; no-title goldens unchanged.
 
-- [ ] **Unit 4: Blade moveset and Guard**
+- [x] **Unit 4: Blade moveset and Guard**
 
 **Goal:** Add her combo, dash strike and Guard as appended states, actor-aware camera margin with a provisional blade value, and teach the bot.
 

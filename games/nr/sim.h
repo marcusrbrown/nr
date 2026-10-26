@@ -57,6 +57,13 @@
  * a press after the state ended starts hit1. A state set during hit resolution (a victim's) runs its tick 0 without
  * its movement.
  *
+ * Heroes. A player holds the brawler or the blade (`hero`, hashed for every actor). The blade swings a three-hit sword combo
+ * (NR_ST_BLADE_HIT1..3, longer in reach and in total than the brawler's, on the same chain rule), a dash strike
+ * (NR_ST_BLADE_DASH) and holds Guard while the grab button is down (NR_ST_GUARD): she cannot move, attack, jump or dash, and move
+ * input turns her in place. A hit from the front (an attacker at exactly her x counts) on a guarding blade, or on one in the guard
+ * flinch (NR_ST_GUARD_FLINCH) with the button still down, is blocked: no hp, no turn, no invulnerability, a push away from the
+ * attacker (NR_EV_BLOCK). A hit from behind lands as any hit and turns her. Her specials and the shared states are the brawler's.
+ *
  * Event log. Every state entry and every hit, grab, throw, landing and skipped hit is appended to `events` as
  * { tick, kind, actor, a, b } (nr_event_kind) until the log is full; the checks read it. */
 #ifndef NR_SIM_H
@@ -97,7 +104,8 @@ typedef enum { NR_KIND_HERO, NR_KIND_DUMMY, NR_KIND_GRUNT, NR_KIND_HEAVY, NR_KIN
 typedef enum {
   NR_ST_IDLE, NR_ST_WALK, NR_ST_RUN, NR_ST_HIT1, NR_ST_HIT2, NR_ST_HIT3, NR_ST_JUMP, NR_ST_JUMPKICK, NR_ST_GRAB,
   NR_ST_THROW, NR_ST_HURT, NR_ST_KNOCKDOWN, NR_ST_GETUP, NR_ST_DASH, NR_ST_SPECIAL_KNOCKBACK, NR_ST_SPECIAL_DASH,
-  NR_ST_GRABBED, NR_ST_THROWN, NR_ST_DEAD, NR_ST_ATTACK, NR_ST_HEAVY_ATTACK, NR_ST_STAGGER, NR_ST_COUNT
+  NR_ST_GRABBED, NR_ST_THROWN, NR_ST_DEAD, NR_ST_ATTACK, NR_ST_HEAVY_ATTACK, NR_ST_STAGGER,
+  NR_ST_BLADE_HIT1, NR_ST_BLADE_HIT2, NR_ST_BLADE_HIT3, NR_ST_BLADE_DASH, NR_ST_GUARD, NR_ST_GUARD_FLINCH, NR_ST_COUNT
 } nr_state;
 
 typedef enum {
@@ -130,7 +138,8 @@ typedef enum {
   NR_EV_SELECT,      /* player actor opened its selection: a the cursor's hero, b phase */
   NR_EV_LOCK,        /* player actor confirmed hero a: it is locked to that player */
   NR_EV_REFUSED,     /* player actor confirmed hero a, which player b holds */
-  NR_EV_DROPPED      /* player actor was selecting when its pad disconnected: a phase */
+  NR_EV_DROPPED,     /* player actor was selecting when its pad disconnected: a phase */
+  NR_EV_BLOCK        /* actor's attack was blocked by a, a guarding blade: b the hp it would have taken */
 } nr_event_kind;
 
 /* One player's input for a tick: the stick, the buttons that went down this tick, and `tap`, the direction (-1 left,
@@ -162,6 +171,7 @@ typedef struct {
   int32_t variant;                 /* the special this hero used last: 0 knockback, 1 dash */
   int32_t kind;                    /* nr_kind */
   int32_t hero;                    /* a player's hero (nr_hero) */
+  int32_t guard_held;              /* the blade's grab button is down this tick (set from the input before the tick's updates) */
   int32_t target;                  /* an enemy's player (actor id), or -1 */
   int32_t away;                    /* a hero whose pad is disconnected */
   int32_t respawn;                 /* a dead hero: it will stand up again */
@@ -174,9 +184,10 @@ typedef struct {
 } nr_actor;
 
 /* How the leash sees the frame: the half width of the frame at the centre lane in world units, the camera's distance
- * for one unit to be a pixel-per-unit scale, the cosine of the camera's pitch (view_half() in sim.c) and the allowance: how far
- * the widest frame of a hero's clips reaches from its pivot, which the leash keeps inside the frame. */
-typedef struct { float half_width, distance, cos_pitch, allowance; } nr_view;
+ * for one unit to be a pixel-per-unit scale, the cosine of the camera's pitch (view_half() in sim.c) and the allowances: how far
+ * the widest frame of an actor's clips reaches from its pivot, which the leash keeps inside the frame. `allowance` is the
+ * brawler's and the enemies', `blade_allowance` the blade's. */
+typedef struct { float half_width, distance, cos_pitch, allowance, blade_allowance; } nr_view;
 
 typedef struct {
   const arena *arena;
@@ -249,8 +260,11 @@ int nr_sim_enemies_alive(const nr_sim *s);
 /* One tick. */
 void nr_sim_step(nr_sim *s, const nr_input input[NR_PLAYERS]);
 
-/* The half width of the frame at `lane` less the silhouette allowance: how far from the camera an actor can stand. */
-float nr_sim_view_half(const nr_sim *s, float lane);
+/* The half width of the frame at `lane` less `allowance`, the silhouette allowance of the actor: how far from the camera it can stand. */
+float nr_sim_view_half(const nr_sim *s, float lane, float allowance);
+
+/* The allowance of actor `i`: the blade's when it is a player holding the blade, else the view's. */
+float nr_sim_allowance(const nr_sim *s, int i);
 
 /* The static description of a state: its name, length in ticks (0 until an event ends it), first hit-test tick and
  * number of hit-test ticks. */
