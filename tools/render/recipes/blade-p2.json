@@ -38,7 +38,7 @@
   },
   "model": {
     "profile": "../profiles/blade.json",
-    "profileSha256": "f82702f95e904cc321cfe6af4a411bccaf0128c7cc27e3a8eb267d1bcdc79c10",
+    "profileSha256": "79b84b564143ebb75ab2fe2e3ab6e6afd87e270e6bbbc0d8ea05ac9cad4f9624",
     "paletteOverride": {
       "hair": "#1fe8ff",
       "trim": "#1fe8ff",

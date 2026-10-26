@@ -11,11 +11,11 @@
     "version": "4.5.15"
   },
   "recipe": {
-    "sha256": "95870d18efbf98ddafb72e3331ee8198b40aa6d36169526f902d187615df6ef1"
+    "sha256": "4f46633681fd55d6677dbdce2fec31a2da61a062eeb6166a10be9627b5a2bc99"
   },
   "profile": {
     "id": "blade",
-    "sha256": "f82702f95e904cc321cfe6af4a411bccaf0128c7cc27e3a8eb267d1bcdc79c10",
+    "sha256": "79b84b564143ebb75ab2fe2e3ab6e6afd87e270e6bbbc0d8ea05ac9cad4f9624",
     "kitFiles": [
       {
         "kit": "universal-animation-library",

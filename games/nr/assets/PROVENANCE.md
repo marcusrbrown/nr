@@ -80,28 +80,31 @@ Actions used by the enemies, by file: `UAL1_Standard.glb` for `Idle_Loop`, `Walk
 Hair for the grunt: `Hair_Long.gltf`, `.bin` (`27e2c63e8f98...`, full digests in `kits.json`). Colours, proportions and
 attachments are the profiles', drafted by the implementing agent and open to the owner's tuning.
 
-## atlases/blade.png, blade-n.png, blade.json
+## atlases/blade.png, blade-n.png, blade-glow.png, blade.json (+ blade.1.png, blade.1-n.png, blade.1-glow.png when the set spans two pages)
 
 The blade fighter's atlas: rendered by `tools/render/render-all.sh blade` from `tools/render/recipes/blade.json` and
 `tools/render/profiles/blade.json` under Blender 4.5.15 (build `5afeabba6097`, `scripts/deps.lock`), installed with
 `INSTALL=games/nr/assets/atlases INSTALL_SKIP=blade-p2-n.png`. The manifest `blade.json` records the recipe, profile and per-frame
-payload hashes. This is player 1's colour sheet (accents `#ff2bd6`).
+payload hashes. This is player 1's colour sheet (accents `#ff2bd6`), her normal sheet, and the glow mask (`render.glow`): white on the blade,
+black on every other opaque texel, alpha the colour sheet's, rects identical to the colour sheet's. The mask is accent-neutral, so the second
+player has none of its own.
 
 | Input | sha256 |
 | --- | --- |
-| `tools/render/recipes/blade.json` | `918fa67bec6a6bc635ce63bc3cfe675dcb56caab4c47fb535f881d92ddb45226` |
-| `tools/render/profiles/blade.json` | `f82702f95e904cc321cfe6af4a411bccaf0128c7cc27e3a8eb267d1bcdc79c10` |
-| `atlases/blade.png` | `c4e61474bb0a6222a38ead263036a57dc8ce7f8f93b1b38ed6fd08628d87650f` |
+| `tools/render/recipes/blade.json` | `33b9a4391591a333ce81f537e216cc3dad8f44e5fef75e0ea113ebcab625c980` |
+| `tools/render/profiles/blade.json` | `79b84b564143ebb75ab2fe2e3ab6e6afd87e270e6bbbc0d8ea05ac9cad4f9624` |
+| `atlases/blade-glow.png` | `7db09b389bd54921240f3bb4c19ee5ab67fc12b26a4eb772f3c8e571f4ef13d1` |
 | `atlases/blade-n.png` | `d2b5fd05ffa88da9d1cb88e4df655c1708ae15293e0f3edc26ec8bc8de8d6e99` |
-| `atlases/blade.json` | `94c991a90d6dca2430ed3a0bd2aa38fb9769f0837fcd777b3a361c109b1ae82d` |
+| `atlases/blade.json` | `7e06027fa29307a89420fb868289eb480283d700af5c27beffbe20b20ddbb1fc` |
+| `atlases/blade.png` | `c4e61474bb0a6222a38ead263036a57dc8ce7f8f93b1b38ed6fd08628d87650f` |
 
-Clips so far: idle (`Sword_Idle`) and walk (`Walk_Loop`), 16 frames of 272x216 on one 1904x648 page per sheet. The body is the Universal
+Clips: idle (Sword_Idle) and walk (Walk_Loop), 16 frames. 272x216 cells, 1904x648 pages. The body is the Universal
 Base Characters `Superhero_Female_FullBody` with `Hair_Buns` and `Eyebrows_Female` (the head-bone variant, the one the male hair uses);
 the neon retexture, the hip skirt, bracer, pauldron and knee guards are the profile's, drafted by the implementing agent and open to the
 owner's tuning. The sword is generated, not from a kit: a hilt, pommel, guard, blade and tip, five primitives skinned to `hand_r`, the hand
 that holds it in the kit's `Sword_*` actions (`docs/evidence/combat-slice/clip-audit.md`, "Sword hand"), so it is in her hand in every clip.
 
-## atlases/blade-p2.png, blade-p2.json
+## atlases/blade-p2.png, blade-p2.json (+ blade-p2.1.png)
 
 Player 2's colour sheet: `tools/render/render-all.sh blade-p2` from `tools/render/recipes/blade-p2.json`, which pins the same profile and
 overrides `hair`, `trim` and `glove` with the HUD's cyan (`#1fe8ff`) and the blade with `#c4f6ff` (`model.paletteOverride`), installed with
@@ -110,9 +113,9 @@ compares every texel); the game loads this colour sheet over `blade-n.png`.
 
 | Input | sha256 |
 | --- | --- |
-| `tools/render/recipes/blade-p2.json` | `95870d18efbf98ddafb72e3331ee8198b40aa6d36169526f902d187615df6ef1` |
+| `tools/render/recipes/blade-p2.json` | `4f46633681fd55d6677dbdce2fec31a2da61a062eeb6166a10be9627b5a2bc99` |
+| `atlases/blade-p2.json` | `c49e30d5e4634269900ae383b0c3b68125da8a35e975b791f011c831dd2ec672` |
 | `atlases/blade-p2.png` | `8a600e44dda42338998a8118cece0e9e7d7fb0720336e3b1e381f07b5ef58fad` |
-| `atlases/blade-p2.json` | `435c5e8481bebac0e4fae4e92ea61a6180d9ed8635493e008d4c8e1fcc619fc7` |
 
 ## Kits
 

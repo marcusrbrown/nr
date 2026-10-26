@@ -41,13 +41,36 @@ Blade length 0.8 m (a 1.0 m blade left a 128 px figure with a 2.4 unit reach and
 - At 272x216 a 2048 page holds 7 x 9 = **63 frames**: **the set does not fit one page, it needs 2 (63 + 50)**. Unit 5 must lift `anim.c`'s one-page limit.
   Decoded RGBA is 0.224 MiB a frame, 25.3 MiB a sheet, 101 MiB for the four sheets (colour, normal, P2 colour, glow mask).
 
-## Unit 1 state
+## Glow mask
 
-Installed: `blade.png`, `blade-n.png`, `blade.json`, `blade-p2.png`, `blade-p2.json` with idle (8, `Sword_Idle`) and walk (8, `Walk_Loop`) frames, 1904x648.
+`render.glow: true` in a recipe adds a third pass per frame. Every part or attachment marked `glow` (her `blade` and `blade-tip`) gets a white emission,
+every other mesh a black one, assigned to each object's material slots (`slot.link = OBJECT`) and taken back after the frame, not through
+`view_layer.material_override`: the objects stay in the depth order, so her hand across the blade is black where it covers it. post.mjs packs
+the mask as a fourth role, `<name>-glow.png` (page k: `<name>.<k>-glow.png`), at the colour sheet's rects, with the colour sheet's alpha and no
+dilation (a transparent texel is 0, 0, 0, 0). `verifyLayout` and `verifyRects` cover it: a glow rect whose alpha differs from the colour rect's, or a lit
+texel outside the opaque ones, fails naming the frame. A recipe without `render.glow` writes no glow pass, hash, sheet or manifest field.
 
-Previews (untracked, under `out/`): `out/render/previews/blade-idle-walk-p1.png`, `out/render/previews/blade-idle-walk-p2.png`.
+Measured by `tools/render/tests/glow-mask.mjs` on `recipes/glow-control.json` (a blade box, a hand sphere in front of it, a wall behind): 611 white texels, exactly the 611
+blade-coloured texels of the colour sheet; 291 hand texels, all black, 157 of them inside the blade's bounding box; the wall and everything else black. On her atlas
+the white texels are exactly the blade-coloured texels of the colour sheet in every frame.
 
-## Byte-identical existing atlases
+The mask is accent-neutral, so `blade-p2` has none. Unit 5 loads `blade-glow.png` for both players.
+
+Previews (untracked, under `out/`): `out/render/previews/glow-control-colour.png`, `out/render/previews/glow-control-mask.png`, `out/render/previews/blade-glow-mask.png`.
+
+## Known flake in the existing renderer (not caused by this work)
+
+About one run in five of a recipe, Blender's normal pass differs from the previous run by 1/255 in one channel of one supersampled texel of one frame
+(hero frame 89 at texel (203, 457) was 175 against 174; the heavy's frame 11 is another). It is not thread-related (1 thread flaked as often as the default),
+the albedo pass never moved, and every sheet hash was identical across all the runs, so the downsample absorbs it. It changes `inputs[].normalSha256` in a manifest and nothing else.
+The new tests therefore assert sheet pixel hashes, albedo and glow raw hashes and the manifest minus the raw normal hashes; `hero-profile.mjs` still compares the whole `inputs`
+and can fail on that one run in five. A fix would be a different normal encoding or quantisation, not in this lane's scope.
+
+## Previews, Unit 1
+
+Idle and walk, both accents: `out/render/previews/blade-idle-walk-p1.png`, `out/render/previews/blade-idle-walk-p2.png`.
+
+## Byte-identical existing atlases (checked again after Unit 2)
 
 Re-rendered with the working tree's tools and compared with the committed files: `hero.png`, `hero-n.png`, `hero.json`, `hero-p2.png`, `hero-p2.json`,
 `grunt.png`, `grunt-n.png`, `grunt.json`, `heavy.png`, `heavy-n.png` are byte-identical. `heavy.json` differs in one raw-frame hash

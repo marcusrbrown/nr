@@ -381,7 +381,8 @@
         0.8
       ],
       "color": "blade",
-      "fit": false
+      "fit": false,
+      "glow": true
     },
     {
       "id": "blade-tip",
@@ -403,7 +404,8 @@
         0.12
       ],
       "color": "blade",
-      "fit": false
+      "fit": false,
+      "glow": true
     }
   ],
   "pose": {

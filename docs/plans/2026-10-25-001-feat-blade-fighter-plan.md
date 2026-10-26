@@ -142,7 +142,7 @@ flowchart LR
 
 **Verification:** blade idle and walk in both accents, pinned, with provenance; the clip audit lists the sword clips and her frame count against one page.
 
-- [ ] **Unit 2: Glow mask pass**
+- [x] **Unit 2: Glow mask pass**
 
 **Goal:** Render a per-frame blade mask and pack it as a fourth sheet with the same rects.
 
