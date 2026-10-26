@@ -257,7 +257,7 @@ flowchart LR
 
 **Verification:** both accents render, programs re-surveyed and committed, missing-state 0.
 
-- [ ] **Unit 6: Full blade clip set**
+- [x] **Unit 6: Full blade clip set**
 
 **Goal:** Render every blade clip in both accents plus the glow mask.
 

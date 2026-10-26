@@ -91,14 +91,17 @@ player has none of its own.
 
 | Input | sha256 |
 | --- | --- |
-| `tools/render/recipes/blade.json` | `33b9a4391591a333ce81f537e216cc3dad8f44e5fef75e0ea113ebcab625c980` |
+| `tools/render/recipes/blade.json` | `6e1f0276ef7fc5fa7ec1a749de26d1deb6fd9a260a76c495d1f9caa38ebf816d` |
 | `tools/render/profiles/blade.json` | `79b84b564143ebb75ab2fe2e3ab6e6afd87e270e6bbbc0d8ea05ac9cad4f9624` |
-| `atlases/blade-glow.png` | `7db09b389bd54921240f3bb4c19ee5ab67fc12b26a4eb772f3c8e571f4ef13d1` |
-| `atlases/blade-n.png` | `d2b5fd05ffa88da9d1cb88e4df655c1708ae15293e0f3edc26ec8bc8de8d6e99` |
-| `atlases/blade.json` | `7e06027fa29307a89420fb868289eb480283d700af5c27beffbe20b20ddbb1fc` |
-| `atlases/blade.png` | `c4e61474bb0a6222a38ead263036a57dc8ce7f8f93b1b38ed6fd08628d87650f` |
+| `atlases/blade-glow.png` | `578c49a5b13e0e2fa5b84ad19ce7f8827a71ab0ca50760f94927a6c8b40e4ff7` |
+| `atlases/blade-n.png` | `a2581c2da258eb633fdbcc1d005b97e1e7dbcfe4275b4e1e525686a11a685ded` |
+| `atlases/blade.1-glow.png` | `52b3f7744b9636d9dedd1699b7acfef779bcf0218ab25633acf94a82013a2aa0` |
+| `atlases/blade.1-n.png` | `83f23938c13a1f9c25dc7d535ce2b8bb10c9efbc71007975714a02a7e10d0631` |
+| `atlases/blade.1.png` | `017ba9520bf8c49a1124987b6097292d9e7a6734c02a53da896a97f5e7c1f7a3` |
+| `atlases/blade.json` | `bd4745240019530240d81ce0516956695dc42ea3d0987d6674a61a3692136f6a` |
+| `atlases/blade.png` | `de1064d8963efba9cfdda6cf8f057b123fa670dcd8a7c82add5794e8e31d15e0` |
 
-Clips: idle (Sword_Idle) and walk (Walk_Loop), 16 frames. 272x216 cells, 1904x648 pages. The body is the Universal
+Clips: all 15 clips (idle, walk, run, hit1, hit2, hit3, jump, hurt, knockdown, getup, dash, guard, guard_hit, special_knockback, special_dash), 113 frames. 272x216 cells, 1904x1944 and 1904x1728 pages. The body is the Universal
 Base Characters `Superhero_Female_FullBody` with `Hair_Buns` and `Eyebrows_Female` (the head-bone variant, the one the male hair uses);
 the neon retexture, the hip skirt, bracer, pauldron and knee guards are the profile's, drafted by the implementing agent and open to the
 owner's tuning. The sword is generated, not from a kit: a hilt, pommel, guard, blade and tip, five primitives skinned to `hand_r`, the hand
@@ -113,9 +116,10 @@ compares every texel); the game loads this colour sheet over `blade-n.png`.
 
 | Input | sha256 |
 | --- | --- |
-| `tools/render/recipes/blade-p2.json` | `4f46633681fd55d6677dbdce2fec31a2da61a062eeb6166a10be9627b5a2bc99` |
-| `atlases/blade-p2.json` | `c49e30d5e4634269900ae383b0c3b68125da8a35e975b791f011c831dd2ec672` |
-| `atlases/blade-p2.png` | `8a600e44dda42338998a8118cece0e9e7d7fb0720336e3b1e381f07b5ef58fad` |
+| `tools/render/recipes/blade-p2.json` | `42a871104f3429c97e5da19c586dfc78e6c1891a1ebcb6525d23f227da4973e8` |
+| `atlases/blade-p2.1.png` | `e455a53410dabf3e36a40bb1907f41ebe5d01c764c8e0c16934b9f886a244da8` |
+| `atlases/blade-p2.json` | `d5960b082246c22fbc2e0455d99aa3bb78a3eb8ccb88f2e3680fb1f047694134` |
+| `atlases/blade-p2.png` | `e794902391c852b4d17707569fbd6d55b46b685dfb6b098c978894322a4de940` |
 
 ## Kits
 

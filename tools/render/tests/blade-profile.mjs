@@ -1,5 +1,5 @@
-// Tests of the blade fighter's render route: her profile and recipes, the sword attachment, the two accents, the cell, and a
-// two-run reproducibility check of the atlas.
+// Tests of the blade fighter's render route: her profile and recipes, the sword attachment, the two accents, her full clip set
+// with its frame ranges, the cell and the widest-frame record, and a two-run reproducibility check of the atlas.
 //
 //   node --test tools/render/tests/blade-profile.mjs        artifacts under out/render-test-blade/ (OUT=<dir> to move them)
 //
@@ -12,6 +12,7 @@ import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { PROFILE_SCHEMA_PATH, PostError, decodePng, layoutFrames, postProcess, validateRecipe } from '../post.mjs';
+import { reachRecord } from '../reach.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const OUT = resolve(process.env.OUT ?? join(ROOT, 'out/render-test-blade'));
@@ -127,12 +128,19 @@ test('the second player recolours the accents and the blade, and only those', ()
   assert.equal(m1.profile, m2.profile);
 });
 
-test('her planned frame set is counted against one atlas page at her cell', () => {
+test('her planned frame set is counted against one atlas page at her cell, and both recipes render exactly that set', () => {
   const ready = Object.entries(profile.clips).filter(([, c]) => c.ready);
   assert.equal(ready.length, 15);
   for (const [name, c] of ready) assert.ok(c.proposal.frames >= 4, `${name}: ${c.proposal.frames} frames`);
   const frames = ready.reduce((n, [, c]) => n + c.proposal.frames, 0);
   assert.equal(frames, 113);
+  for (const r of [recipe, recipeP2]) {
+    assert.deepEqual(r.slots.map((s) => s.clip), ready.map(([n]) => n), `${r.name}: every ready clip once, in the profile's order`);
+    for (const s of r.slots) {
+      const c = profile.clips[s.clip];
+      assert.deepEqual([s.frames, s.ms, s.loop ?? false, s.facing], [c.proposal.frames, c.proposal.ms, c.loop, 'east'], `${r.name} slot ${s.id}`);
+    }
+  }
   const { pages } = layoutFrames(frames, recipe.cell.width, recipe.cell.height, recipe.atlas.pageSize);
   assert.equal(pages.length, 2, `${frames} frames of ${recipe.cell.width}x${recipe.cell.height} do not fit one ${recipe.atlas.pageSize} page`);
   const audit = readFileSync(join(ROOT, 'docs/evidence/combat-slice/clip-audit.md'), 'utf8');
@@ -163,38 +171,92 @@ test('every clip names real actions of the audit with the audit status, and the 
   assert.ok(armed.every((n) => n.startsWith('Sword_')), `armed clips: ${armed}`);
 });
 
-test('blade idle and walk: identical hashes on two runs, 128 px tall, pivot on the ground, in the cell, green-up normals', () => {
+test('blade, all 15 clips: identical hashes on two runs, pivot on the ground, in the cell, green-up normals, frame ranges as planned', () => {
   a = pipeline('a', 'blade');
   const b = pipeline('b', 'blade');
   assert.deepEqual(stable(a.manifest).inputs, stable(b.manifest).inputs);
   assert.deepEqual(a.manifest.pages.map((p) => [p.colour.pixelsSha256, p.normal.pixelsSha256, p.glow?.pixelsSha256]), b.manifest.pages.map((p) => [p.colour.pixelsSha256, p.normal.pixelsSha256, p.glow?.pixelsSha256]));
   assert.deepEqual(stable(a.manifest), stable(b.manifest));
-  for (const f of ['blade.png', 'blade-n.png', 'blade-glow.png']) assert.equal(sha256(readFileSync(join(a.atlas, f))), sha256(readFileSync(join(b.atlas, f))), `${f} differs between runs`);
+  for (const f of ['blade.png', 'blade-n.png', 'blade-glow.png', 'blade.1.png', 'blade.1-n.png', 'blade.1-glow.png']) assert.equal(sha256(readFileSync(join(a.atlas, f))), sha256(readFileSync(join(b.atlas, f))), `${f} differs between runs`);
   assert.deepEqual(a.manifest.clips.map((c) => [c.name, c.count, c.ms, c.loop]), recipe.slots.map((s) => [s.clip, s.frames, s.ms, s.loop]));
+  let next = 0;
+  for (const c of a.manifest.clips) { assert.equal(c.first, next, `${c.name} starts where the previous clip ends`); next += c.count; }
+  assert.equal(next, 113);
   assert.equal(a.manifest.profile.sha256, recipe.model.profileSha256);
-  assert.equal(a.manifest.pages.length, 1);
   assert.deepEqual(a.manifest.cell, { width: 272, height: 216 });
+  assert.deepEqual(a.manifest.pages.map((p) => [p.width, p.height]), [[1904, 1944], [1904, 1728]], 'two pages: 63 frames, then 50');
+  assert.deepEqual(a.manifest.frames.map((f) => f.page), a.manifest.frames.map((f) => (f.index < 63 ? 0 : 1)));
   assert.ok(a.done.profile.figure.heightPx > 127.9 && a.done.profile.figure.heightPx < 128.1, `fitted height ${a.done.profile.figure.heightPx}`);
 
-  const colour = sheet(a.atlas, 'blade.png');
-  const normal = sheet(a.atlas, 'blade-n.png');
+  const sheets = a.manifest.pages.map((p) => ({ colour: sheet(a.atlas, p.colour.file), normal: sheet(a.atlas, p.normal.file) }));
   for (const f of a.manifest.frames) {
     assert.ok(Math.abs(f.pivot.x - 136) < 1e-3 && Math.abs(f.pivot.y - 196) < 1e-3, `frame ${f.index}: pivot ${JSON.stringify(f.pivot)}`);
+    assert.equal(f.empty, false, `frame ${f.index} (${f.clip} ${f.clipFrame}) is not empty`);
+    const { colour, normal } = sheets[f.page];
     let top = Infinity, bottom = -1, minX = Infinity, maxX = -1, g = 0, n = 0;
     for (let y = 0; y < f.rect.h; y++) for (let x = 0; x < f.rect.w; x++) {
       if (texel(colour, f.rect.x + x, f.rect.y + y)[3] !== 255) continue;
       top = Math.min(top, y); bottom = Math.max(bottom, y); minX = Math.min(minX, x); maxX = Math.max(maxX, x);
     }
-    assert.ok(bottom + 1 >= f.pivot.y - 20 && bottom + 1 <= f.pivot.y + 24, `frame ${f.index} (${f.clip} ${f.clipFrame}): lowest row ${bottom + 1} vs ground ${f.pivot.y}`);
-    assert.ok(minX >= 3 && maxX <= f.rect.w - 4 && top >= 3, `frame ${f.index}: silhouette within 3 px of the cell edge`);
-    for (let y = top; y < top + 3; y++) for (let x = 0; x < f.rect.w; x++) {
+    assert.ok(bottom + 1 >= f.pivot.y - 36 && bottom + 1 <= f.pivot.y + 24, `frame ${f.index} (${f.clip} ${f.clipFrame}): lowest row ${bottom + 1} vs ground ${f.pivot.y}`);
+    assert.ok(minX >= 3 && maxX <= f.rect.w - 4 && top >= 3, `frame ${f.index} (${f.clip} ${f.clipFrame}): silhouette within 3 px of the cell edge`);
+    if (!['idle', 'walk', 'run'].includes(f.clip)) continue;
+    for (let y = top; y < top + 5; y++) for (let x = 0; x < f.rect.w; x++) {
       if (texel(colour, f.rect.x + x, f.rect.y + y)[3] !== 255) continue;
       g += texel(normal, f.rect.x + x, f.rect.y + y)[1]; n++;
     }
-    assert.ok(n > 3 && g / n > 140, `frame ${f.index}: the top of the head faces up, mean green ${g / n}`);
+    assert.ok(n > 3 && g / n > 140, `frame ${f.index} (${f.clip}): the top of the head faces up, mean green ${g / n}`);
   }
   const heights = a.manifest.frames.filter((f) => f.clip === 'idle').map((f) => silhouette(a.atlas, 'blade', f.index).height);
   assert.ok(heights.every((h) => Math.abs(h - 128) <= 4), `idle silhouette heights ${heights}`);
+});
+
+// The one frame of her set in which the blade is entirely hidden: hit3's lunge swings the sword arm behind the torso (seen from the
+// camera side, the far arm). Measured against the other frame counts of the clip (10 to 14): the pose spans a stretch of the action
+// and the blade is hidden in at least one frame of every count, so the clip keeps its range and the frame is recorded here.
+const BLADE_HIDDEN = new Set(['hit3:5']);
+
+test('every clip renders its audit frame range and the sword is in her hand in each: the blade shows in every frame but the recorded one', () => {
+  assert.ok(a, 'needs the run above');
+  const audit = json(join(ROOT, 'out/render/audit/clip-audit.json'));
+  const actions = new Map(audit.files.flatMap((f) => f.actions.map((x) => [x.name, x])));
+  const colour = a.manifest.pages.map((p) => sheet(a.atlas, p.colour.file));
+  const bladeColour = hex(profile.palette.blade);
+  const range = [];
+  for (const c of a.manifest.clips) {
+    const clip = profile.clips[c.name];
+    const total = clip.segments.reduce((n, sg) => n + Math.abs(sg.end - sg.start), 0);
+    assert.ok(total > 0, c.name);
+    for (const sg of clip.segments) assert.ok(actions.get(sg.action), `${c.name}: ${sg.action} is in the audit`);
+    range.push(`${c.name} ${c.first}-${c.first + c.count - 1} (${clip.segments.map((sg) => `${sg.action} ${sg.start}-${sg.end}`).join(' + ')})`);
+    for (let k = 0; k < c.count; k++) {
+      const f = a.manifest.frames[c.first + k];
+      let lit = 0;
+      for (let y = 0; y < f.rect.h; y++) for (let x = 0; x < f.rect.w; x++) {
+        const t = texel(colour[f.page], f.rect.x + x, f.rect.y + y);
+        if (t[3] === 255 && near([...t.subarray(0, 3)], bladeColour)) lit++;
+      }
+      if (BLADE_HIDDEN.has(`${c.name}:${k}`)) { assert.equal(lit, 0, `${c.name} frame ${k} is the recorded hidden-blade frame`); continue; }
+      assert.ok(lit > 20, `${c.name} frame ${k}: ${lit} blade texels; the sword is not in the frame`);
+    }
+  }
+  writeFileSync(join(OUT, 'clip-ranges.txt'), `${range.join('\n')}\n`);
+});
+
+test('the widest-frame record is the one the atlas measures, and every clip\'s widest frame stays inside her cell', () => {
+  assert.ok(a, 'needs the run above');
+  const record = reachRecord(a.atlas, 'blade');
+  const committed = json(join(ROOT, 'docs/evidence/blade-fighter/widest-frame.json'));
+  assert.deepEqual(record, committed, 'run: node tools/render/reach.mjs games/nr/assets/atlases blade --out docs/evidence/blade-fighter/widest-frame.json');
+  assert.deepEqual(record.clips.map((c) => c.clip), recipe.slots.map((s) => s.clip));
+  const half = Math.min(a.manifest.frames[0].pivot.x, a.manifest.cell.width - a.manifest.frames[0].pivot.x) / record.ppu;
+  for (const c of record.clips) {
+    assert.ok(c.widest > 0 && c.widest < half, `${c.clip}: widest ${c.widest} units against the cell's ${half}`);
+    assert.ok(c.edgeMargin >= 3, `${c.clip}: ${c.edgeMargin} px from the cell edge at frame ${c.edgeMarginFrame}`);
+    assert.equal(c.widest, Math.max(c.right, c.left));
+  }
+  assert.equal(record.widest.units, Math.max(...record.clips.map((c) => c.widest)));
+  assert.equal(record.widest.clip, 'special_dash');
 });
 
 test('her silhouette is not the brawler\'s: the idle frames overlap at an IoU below 0.7 when aligned on the pivot', () => {
@@ -215,27 +277,30 @@ test('blade-p2 differs from blade only in the accent and blade texels: same rect
   assert.deepEqual(p2.manifest.clips.map((c) => ({ ...c })), a.manifest.clips.map((c) => ({ ...c })));
   assert.deepEqual(p2.manifest.cell, a.manifest.cell);
   assert.deepEqual(p2.manifest.pages.map((p) => [p.width, p.height, p.normal.pixelsSha256]), a.manifest.pages.map((p) => [p.width, p.height, p.normal.pixelsSha256]), 'the normal sheet is the same');
-  assert.notEqual(p2.manifest.pages[0].colour.pixelsSha256, a.manifest.pages[0].colour.pixelsSha256);
+  assert.ok(p2.manifest.pages.every((p) => !p.glow), 'the mask is accent-neutral: no glow sheet of its own');
+  for (const k of [0, 1]) assert.notEqual(p2.manifest.pages[k].colour.pixelsSha256, a.manifest.pages[k].colour.pixelsSha256);
 
   const pairs = [['#ff2bd6', '#1fe8ff'], [profile.palette.blade, recipeP2.model.paletteOverride.blade]].map(([x, y]) => [hex(x), hex(y)]);
-  const c1 = sheet(a.atlas, 'blade.png'), c2 = sheet(p2.atlas, 'blade-p2.png');
-  assert.deepEqual([c1.width, c1.height], [c2.width, c2.height]);
   const changed = [0, 0];
   let stray = 0;
-  for (let y = 0; y < c1.height; y++) for (let x = 0; x < c1.width; x++) {
-    const t1 = texel(c1, x, y), t2 = texel(c2, x, y);
-    assert.equal(t1[3], t2[3], `alpha differs at (${x}, ${y})`);
-    if (t1[3] !== 255) continue;
-    const same = t1[0] === t2[0] && t1[1] === t2[1] && t1[2] === t2[2];
-    const k = pairs.findIndex(([from]) => near([...t1.subarray(0, 3)], from));
-    if (k < 0) { assert.ok(same, `texel (${x}, ${y}) is not an accent or blade colour but differs: ${t1} against ${t2}`); continue; }
-    assert.ok(near([...t2.subarray(0, 3)], pairs[k][1]), `texel (${x}, ${y}): ${t1} should be ${pairs[k][1]} in player 2, is ${t2}`);
-    changed[k]++;
-    if (near([...t2.subarray(0, 3)], pairs[k][0])) stray++;
+  for (const k of [0, 1]) {
+    const c1 = sheet(a.atlas, a.manifest.pages[k].colour.file), c2 = sheet(p2.atlas, p2.manifest.pages[k].colour.file);
+    assert.deepEqual([c1.width, c1.height], [c2.width, c2.height]);
+    for (let y = 0; y < c1.height; y++) for (let x = 0; x < c1.width; x++) {
+      const t1 = texel(c1, x, y), t2 = texel(c2, x, y);
+      assert.equal(t1[3], t2[3], `page ${k}: alpha differs at (${x}, ${y})`);
+      if (t1[3] !== 255) continue;
+      const same = t1[0] === t2[0] && t1[1] === t2[1] && t1[2] === t2[2];
+      const j = pairs.findIndex(([from]) => near([...t1.subarray(0, 3)], from));
+      if (j < 0) { assert.ok(same, `page ${k}: texel (${x}, ${y}) is not an accent or blade colour but differs: ${t1} against ${t2}`); continue; }
+      assert.ok(near([...t2.subarray(0, 3)], pairs[j][1]), `page ${k}: texel (${x}, ${y}): ${t1} should be ${pairs[j][1]} in player 2, is ${t2}`);
+      changed[j]++;
+      if (near([...t2.subarray(0, 3)], pairs[j][0])) stray++;
+    }
   }
   assert.equal(stray, 0, 'no player 1 accent is left in the player 2 sheet');
-  assert.ok(changed[0] > 400, `${changed[0]} accent texels changed`);
-  assert.ok(changed[1] > 100, `${changed[1]} blade texels changed`);
+  assert.ok(changed[0] > 4000, `${changed[0]} accent texels changed`);
+  assert.ok(changed[1] > 1000, `${changed[1]} blade texels changed`);
   writeFileSync(join(OUT, 'p2-diff.txt'), `accent texels recoloured ${changed[0]}, blade texels recoloured ${changed[1]}; alpha, rects and the normal sheet identical\n`);
 });
 

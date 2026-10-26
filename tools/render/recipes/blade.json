@@ -17,7 +17,7 @@
     "distance": 10,
     "target": [
       0,
-      0.47027770,
+      0.4702777,
       1.29207985
     ],
     "orthoHeight": 3.375,
@@ -57,6 +57,110 @@
       "facing": "east",
       "ms": 120,
       "loop": true
+    },
+    {
+      "id": "run",
+      "clip": "run",
+      "frames": 8,
+      "facing": "east",
+      "ms": 90,
+      "loop": true
+    },
+    {
+      "id": "hit1",
+      "clip": "hit1",
+      "frames": 9,
+      "facing": "east",
+      "ms": 60,
+      "loop": false
+    },
+    {
+      "id": "hit2",
+      "clip": "hit2",
+      "frames": 9,
+      "facing": "east",
+      "ms": 60,
+      "loop": false
+    },
+    {
+      "id": "hit3",
+      "clip": "hit3",
+      "frames": 12,
+      "facing": "east",
+      "ms": 70,
+      "loop": false
+    },
+    {
+      "id": "jump",
+      "clip": "jump",
+      "frames": 6,
+      "facing": "east",
+      "ms": 100,
+      "loop": false
+    },
+    {
+      "id": "hurt",
+      "clip": "hurt",
+      "frames": 4,
+      "facing": "east",
+      "ms": 80,
+      "loop": false
+    },
+    {
+      "id": "knockdown",
+      "clip": "knockdown",
+      "frames": 8,
+      "facing": "east",
+      "ms": 90,
+      "loop": false
+    },
+    {
+      "id": "getup",
+      "clip": "getup",
+      "frames": 6,
+      "facing": "east",
+      "ms": 90,
+      "loop": false
+    },
+    {
+      "id": "dash",
+      "clip": "dash",
+      "frames": 8,
+      "facing": "east",
+      "ms": 55,
+      "loop": false
+    },
+    {
+      "id": "guard",
+      "clip": "guard",
+      "frames": 6,
+      "facing": "east",
+      "ms": 70,
+      "loop": false
+    },
+    {
+      "id": "guard_hit",
+      "clip": "guard_hit",
+      "frames": 4,
+      "facing": "east",
+      "ms": 60,
+      "loop": false
+    },
+    {
+      "id": "special_knockback",
+      "clip": "special_knockback",
+      "frames": 9,
+      "facing": "east",
+      "ms": 70,
+      "loop": false
+    },
+    {
+      "id": "special_dash",
+      "clip": "special_dash",
+      "frames": 8,
+      "facing": "east",
+      "ms": 60,
+      "loop": false
     }
   ]
 }

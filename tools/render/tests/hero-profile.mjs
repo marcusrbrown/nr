@@ -53,6 +53,11 @@ function artifact(name, text) {
   }
 }
 
+/** The manifest without the raw normal-pass payload hashes: Blender's normal pass differs by 1/255 in one channel of one texel about one
+ * run in five (a float rounding tie, measured on the unmodified renderer; docs/evidence/blade-fighter/render.md). The sheets absorb it
+ * and are compared by pixel hash and by file. */
+const stable = (m) => ({ ...m, inputs: m.inputs.map(({ normalSha256, ...rest }) => rest) });
+
 let first = null; // the first full-set run, reused by the paging and rect tests below
 const READY_ORDER = Object.entries(profile.clips).filter(([, c]) => c.ready).map(([n]) => n);
 
@@ -122,11 +127,11 @@ test('hero atlas: identical hashes on two runs, 128 px tall, pivot on the ground
   const a = pipeline('a');
   const b = pipeline('b');
   first = a;
-  assert.deepEqual(a.manifest.inputs, b.manifest.inputs);
+  assert.deepEqual(stable(a.manifest).inputs, stable(b.manifest).inputs);
   assert.deepEqual(a.manifest.pages.map((p) => [p.colour.pixelsSha256, p.normal.pixelsSha256]), b.manifest.pages.map((p) => [p.colour.pixelsSha256, p.normal.pixelsSha256]));
   assert.deepEqual(a.manifest.frames, b.manifest.frames);
-  assert.deepEqual(a.manifest, b.manifest);
-  for (const f of ['hero.png', 'hero-n.png', 'hero.json']) {
+  assert.deepEqual(stable(a.manifest), stable(b.manifest));
+  for (const f of ['hero.png', 'hero-n.png']) {
     assert.equal(sha256(readFileSync(join(a.atlas, f))), sha256(readFileSync(join(b.atlas, f))), `${f} differs between runs`);
   }
   assert.deepEqual(a.manifest.clips.map((c) => [c.name, c.count, c.ms, c.loop]), recipe.slots.map((s) => [s.clip, s.frames, s.ms, s.loop]));

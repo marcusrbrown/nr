@@ -157,7 +157,8 @@ test('blade atlas: the white texels of the glow sheet are exactly the blade-colo
     assert.equal(isWhite, near(t.c, bladeColour), `frame ${t.frame.index} (${t.x}, ${t.y}): colour ${[...t.c]}, mask ${[...t.g]}`);
     if (isWhite) { white++; frames.add(t.frame.index); }
   }
-  assert.equal(frames.size, m.frames.length, 'the blade is lit in every frame');
+  const dark = m.frames.filter((f) => !frames.has(f.index)).map((f) => `${f.clip}:${f.clipFrame}`);
+  assert.deepEqual(dark, ['hit3:5'], 'the blade is lit in every frame but the one the lunge hides behind her torso');
   assert.ok(white > m.frames.length * 60, `${white} lit texels`);
 });
 
