@@ -45,7 +45,7 @@ const cam = camera(st['nr.cam_x']);
 const hero = { x: st['nr.hero_pos'][actor * 3], z: st['nr.hero_pos'][actor * 3 + 2] };
 const flip = st['nr.actor_facing'][actor] < 0;
 
-let bladeAll = 0, bladeVisible = 0, bodyAll = 0, bodyNonBlack = 0;
+let bladeAll = 0, bladeVisible = 0, glowing = 0, bodyAll = 0, bodyNonBlack = 0;
 for (let v = 0; v < fr.rect.h; v++) for (let u = 0; u < fr.rect.w; u++) {
   const o = ((fr.rect.y + v) * col.w + fr.rect.x + u) * 4;
   if (col.rgba[o + 3] !== 255) continue;
@@ -56,7 +56,17 @@ for (let v = 0; v < fr.rect.h; v++) for (let u = 0; u < fr.rect.w; u++) {
   const sx = Math.round(px), sy = Math.round(py);
   if (sx < 0 || sx >= shot.w || sy < 0 || sy >= shot.h) continue;
   const nonBlack = lum(shot, sx, sy) > 12;
-  if (bladeTexel) { bladeAll++; if (nonBlack) bladeVisible++; } else { bodyAll++; if (nonBlack) bodyNonBlack++; }
+  if (bladeTexel) {
+    bladeAll++;
+    if (nonBlack) bladeVisible++;
+    const i = (sy * shot.w + sx) * 4;
+    const primary = shot.rgba[i + actor], other = shot.rgba[i + 1 - actor];
+    // The unlit mask control leaves the sword visible, but without the player's bright magenta or cyan.
+    if (primary >= 220 && shot.rgba[i + 2] >= 180 && primary - other >= 40) glowing++;
+  } else {
+    bodyAll++;
+    if (nonBlack) bodyNonBlack++;
+  }
 }
 
 if (bladeAll < 100 || bodyAll < 1500) fail(`insufficient mapped texels: blade ${bladeAll}, body ${bodyAll}`);
@@ -64,4 +74,5 @@ const bladeRatio = bladeVisible / bladeAll;
 const bodyRatio = bodyNonBlack / bodyAll;
 if (bladeRatio < 0.95) fail(`blade not visible enough: ${bladeVisible}/${bladeAll} (${bladeRatio.toFixed(3)})`);
 if (bodyRatio < 0.60) fail(`black-body regression: body nonblack ${bodyNonBlack}/${bodyAll} (${bodyRatio.toFixed(3)})`);
-pass(`phase ${st['nr.phase']} tick ${st['nr.ticks']} actor ${actor} frame ${frame} facing ${st['nr.actor_facing'][actor]} blade ${bladeVisible}/${bladeAll} body ${bodyNonBlack}/${bodyAll}`);
+if (glowing < 0.75 * bladeAll) fail(`missing blade accent: ${glowing}/${bladeAll} texels glow`);
+pass(`phase ${st['nr.phase']} tick ${st['nr.ticks']} actor ${actor} frame ${frame} facing ${st['nr.actor_facing'][actor]} blade ${bladeVisible}/${bladeAll} glow ${glowing}/${bladeAll} body ${bodyNonBlack}/${bodyAll}`);

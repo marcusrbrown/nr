@@ -70,8 +70,8 @@ frame (the pose spans a stretch of the action), so the clip keeps its 12 frames 
   `atlas.edgeMargin: 3` makes post.mjs fail, naming the clip and frame, when a silhouette comes within 3 px of the cell edge.
 - Her set is 15 clips and **113 frames** (idle 8, walk 8, run 8, hit1 9, hit2 9, hit3 12, jump 6, hurt 4, knockdown 8, getup 6, dash 8, guard 6, guard_hit 4, special_knockback 9, special_dash 8).
 - At 272x216 a 2048 page holds 7 x 9 = **63 frames**: **the set does not fit one page, it needs 2 (63 + 50)**: page 0 is 1904x1944 (atlas frames 0-62),
-  page 1 is 1904x1728 (frames 63-112); `hurt` (frames 60-63) is the one clip that crosses the boundary. **Unit 5 must lift `anim.c`'s one-page limit** and load a second page of each of the colour, normal and glow sheets (and of `blade-p2`'s colour sheet).
-  Decoded RGBA is 0.224 MiB a frame: 25.3 MiB a sheet, 101 MiB for colour, normal, the second player's colour and the glow mask.
+  page 1 is 1904x1728 (frames 63-112). The `hurt` clip spans both pages (frames 60-63). The loader selects each sheet by frame page.
+  Each two-page sheet uses 26.67 MiB decoded, including padding. Both colours, the shared normal and the glow mask total 106.68 MiB.
 - Installed in `games/nr/assets/atlases/`: `blade.png`, `blade.1.png`, `blade-n.png`, `blade.1-n.png`, `blade-glow.png`, `blade.1-glow.png`, `blade.json`,
   `blade-p2.png`, `blade-p2.1.png`, `blade-p2.json` (player 2 shares the normal and glow sheets of `blade`). Hashes are in `games/nr/assets/PROVENANCE.md`.
 
@@ -81,7 +81,7 @@ frame (the pose spans a stretch of the action), so the clip keeps its 12 frames 
 and asserted equal to a fresh measurement by `blade-profile.mjs`. Per clip: `widest` (the larger of `right` and `left`, a plane facing left is the frame mirrored about the pivot), `right`, `left`, `up`,
 `down` with the frame each is at, and `edgeMargin`; units are texels / 64, the arithmetic of `games/nr/tests/reach-check.mjs`. Her widest frame is **1.984 units**
 (`special_dash` frame 2, right of the pivot). Next widest: `knockdown` 1.922 (left, the body lying on the floor), `hit1` 1.891, `special_knockback` 1.875, `hit3` 1.875.
-The brawler's allowance is 1.2; hers has to be at least 1.984.
+The camera reserves 1.2 units for the brawler and 2.0 for the blade.
 
 ## Glow mask
 
@@ -94,7 +94,10 @@ texel outside the opaque ones, fails naming the frame. A recipe without `render.
 
 Measured by `glow-mask.mjs` on `recipes/glow-control.json` (a blade box, a hand sphere in front of it, a wall behind): 611 white texels, exactly the 611
 blade-coloured texels of the colour sheet; 291 hand texels, all black, 157 of them inside the blade's bounding box; the wall and everything else black. On her atlas
-the white texels are exactly the blade-coloured texels of the colour sheet in every frame of both pages. The mask is accent-neutral, so `blade-p2` has none; Unit 5 loads `blade-glow.png` for both players.
+the white texels are exactly the blade-coloured texels of the colour sheet in every frame of both pages. The mask is accent-neutral, so `blade-p2` has none. Both players share the two mask pages.
+
+`anim.c` uses a transparent, additive material. Black texels add no light. The overlay follows the actor's frame and facing, with depth writes off.
+`glow-check.mjs` samples the projected mask at tick 40. With the glow, 136 of 154 samples show the accent. An empty mask gives zero.
 
 ## Reproducibility and the existing atlases
 

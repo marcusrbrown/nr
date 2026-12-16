@@ -231,7 +231,7 @@ flowchart LR
 
 **Verification:** blade scenarios pass; no-title goldens unchanged.
 
-- [ ] **Unit 5: Game render, glow overlay and her margin**
+- [x] **Unit 5: Game render, glow overlay and her margin**
 
 **Goal:** Draw the blade fighter in both accents with her clip table and glow, show heroes in the HUD, set her camera margin, and move the game tests the render lane could not touch.
 
