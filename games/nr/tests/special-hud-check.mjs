@@ -11,7 +11,7 @@ mkdirSync(join(OUT, 'input'), { recursive: true });
 const icon = { x: 282, y: 72, cell: 6 };
 const cells = { ring: [[2, 0], [0, 4], [4, 8]], dash: [[0, 1], [3, 4], [0, 7]] };
 const scenarios = [
-  { id: 'pre-upgrade-fight', input: 'games/nr/tests/input-2p-full.json', frame: 650, phase: 1, pick: -1, variant: 0, glyph: 'ring' },
+  { id: 'pre-upgrade-fight', input: 'games/nr/tests/input-2p-full.json', frame: 155, phase: 1, pick: -1, variant: 0, glyph: 'ring' },
   { id: 'post-dash-choice', input: 'games/nr/tests/input-upgrade.json', frame: 900, phase: 1, pick: 1, variant: 1, glyph: 'dash' },
   { id: 'post-knockback-choice', input: 'games/nr/tests/input-upgrade-tie.json', frame: 900, phase: 1, pick: 0, variant: 0, glyph: 'ring' },
 ];
