@@ -843,6 +843,7 @@ static void set_away(nr_sim *s, int p, bool away) {
 void nr_sim_enter_phase(nr_sim *s, int32_t phase) {
   s->phase = phase;
   s->phase_since = s->ticks;
+  if (phase == NR_PH_CLEAR || phase == NR_PH_GAMEOVER) memset(s->selecting, 0, sizeof s->selecting);
   if (!s->auto_presence) log_event(s, NR_EV_PHASE, -1, phase, 0); /* a run without a title keeps the event log it always had */
 }
 

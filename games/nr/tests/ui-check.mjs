@@ -287,6 +287,15 @@ let TP;
   const okGo = over && go.st['nr.phase'] === PH.GAMEOVER && go.st['nr.game_over'] === 1 && go.st['nr.start_refused'] === 1 && ofKind(gev, 'START_REFUSED').length === 1 && same &&
     back['nr.phase'] === PH.TITLE && back['nr.ticks'] === 4450 && back['nr.start_refused'] === 0 && again['nr.phase'] === PH.TITLE && again['nr.players'] === 1 && again['nr.lives'] === LIVES;
   record('game over', okGo, `solo and idle: the pool empties and the game is over at tick ${over?.tick}; the start at 4300 is refused (counted ${go.st['nr.start_refused']}, logged) and nothing moves; back at 4400 returns to the title (phase ${back['nr.phase']}, the tick counter on at ${back['nr.ticks']}); a start at 4500 opens its selection and the confirm at 4504 joins a new player 1 (players ${again['nr.players']}, lives ${again['nr.lives']})`, { gameOverTick: over?.tick, artifact: 'ui-report.json' });
+
+  const pending = writeScript('input-pick-end.json', script([
+    { f: 20, p0: ['start'] }, { f: 24, p0: ['west'] }, { f: 60, p0: ['start'] },
+    { f: 3450, p1: ['start'] }, { f: 3500, p1: ['west'] },
+  ]));
+  const end = run(3510, pending, 'pick-end').st;
+  const opened = ofKind(decode(end), 'SELECT', (e) => e.actor === 1 && e.tick === 3450).length === 1;
+  record('pick at game over', opened && end['nr.phase'] === PH.GAMEOVER && end['nr.select_active'][1] === 0 && end['nr.players'] === 1 && end['nr.hero_lock'] === 1,
+    `P2 opened selection: ${opened}; game over closes it without joining or unlocking P1: selection ${end['nr.select_active']}, players ${end['nr.players']}, locks ${end['nr.hero_lock']}`);
 }
 
 // ── hero selection ──────────────────────────────────────────────────────────────────────────────────────────────────
