@@ -42,7 +42,7 @@ import { createHash } from 'node:crypto';
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { nativeWgpu } from './capture-lib.mjs';
-import { botRows, scriptText } from './gen-input-waves.mjs';
+import { generate as generateUnit7 } from './gen-input-unit7.mjs';
 import { ROOT } from './look-lib.mjs';
 
 const argv = process.argv.slice(2);
@@ -117,46 +117,9 @@ function script(presses, { pad2From = 1, pad2Until = Infinity, last } = {}) {
   });
 }
 const writeScript = (name, rows) => { const f = join(OUT, 'input', name); writeFileSync(f, rowsText(rows)); return f; };
-mkdirSync(join(ROOT, 'out/unit7/input'), { recursive: true }); // where the generator keeps the bots' runs
 
 const FULL_N = 2000; // the blade's bot clears the street at 1816; its back press comes 300 ticks later
-/** The scripts of gen-input-unit7.mjs, made from the bots as they play now. The blade clears the street faster than the brawler,
- * so the full run is FULL_N ticks (the clear screen, before the bot's back press): the scripts cut from it follow the pause. */
-function makeScripts() {
-  const files = {};
-  const compose = (rows, cut, hand, p1From) => {
-    const ev = [...rows.filter((r) => r.frame <= cut).map((r) => ({ frame: r.frame, p0: r.buttons, p1: r.pad2?.buttons ?? [] })), ...hand].sort((a, b) => a.frame - b.frame);
-    const out = [];
-    let p0 = [], p1 = [];
-    for (const e of ev) {
-      p0 = e.p0 ?? p0;
-      p1 = e.p1 ?? p1;
-      const row = { frame: e.frame, buttons: p0, ...(e.frame >= p1From ? { pad2: { buttons: p1 } } : {}) };
-      if (out.length && out[out.length - 1].frame === e.frame) out[out.length - 1] = row; else out.push(row);
-    }
-    return out;
-  };
-  const phaseTick = (st, phase) => {
-    const e = st['nr.events'];
-    for (let i = 0; i < st['nr.event_count']; i++) if (e[i * 5 + 1] === EV.PHASE && e[i * 5 + 3] === phase) return e[i * 5];
-    throw new Error(`no phase ${phase} in the run`);
-  };
-  const press = (frame, who, ...buttons) => [{ frame, [who]: buttons }, { frame: frame + 2, [who]: [] }];
-  const full = botRows('nr_botfull', FULL_N);
-  files['input-2p-full.json'] = scriptText(full.rows);
-  const T0 = phaseTick(full.st, PH.UPGRADE);
-  files['input-upgrade.json'] = scriptText(compose(full.rows, T0, [{ frame: T0 + 1, p0: [], p1: [] }, ...press(T0 + 5, 'p1', 'start'), ...press(T0 + 10, 'p0', 'right'), ...press(T0 + 40, 'p1', 'right'),
-    ...press(T0 + 100, 'p0', 'north'), ...press(T0 + 140, 'p1', 'north'), { frame: T0 + 260, p0: [], p1: [] }], 0));
-  files['input-upgrade-tie.json'] = scriptText(compose(full.rows, T0, [{ frame: T0 + 1, p0: [], p1: [] }, { frame: T0 + 40, p0: ['left'], p1: ['right'] }, { frame: T0 + 42, p0: [], p1: [] },
-    ...press(T0 + 100, 'p0', 'north'), ...press(T0 + 140, 'p1', 'north'), { frame: T0 + 260, p0: [], p1: [] }], 0));
-  const solo = botRows('nr_botsolo', 1500), TS0 = phaseTick(solo.st, PH.UPGRADE);
-  files['input-upgrade-join.json'] = scriptText(compose(solo.rows, TS0, [{ frame: TS0 + 1, p0: [], p1: [] }, ...press(TS0 + 20, 'p1', 'start'), ...press(TS0 + 60, 'p0', 'right'), ...press(TS0 + 100, 'p1', 'north'),
-    { frame: TS0 + 220, p0: [], p1: [] }], TS0 + 20));
-  const J0 = 200;
-  files['input-join-mid.json'] = scriptText(compose(solo.rows, 800, [...press(J0, 'p1', 'start'), ...press(J0 + 60, 'p1', 'start'), ...press(J0 + 80, 'p0', 'start')], J0));
-  return files;
-}
-const GEN = makeScripts();
+const GEN = generateUnit7();
 const gen = (name) => JSON.parse(GEN[name]);
 const genFile = (name) => writeScript(`gen-${name}`, gen(name));
 
@@ -236,10 +199,9 @@ let TP;
 
 // ── joiner in the pause ─────────────────────────────────────────────────────────────────────────────────────────────
 {
-  const probeRows = gen('input-upgrade-join.json');
-  const sole = run(1500, genFile('input-upgrade-join.json'), 'solo-probe', 'nr_botsolo');
+  const JOIN_IN = genFile('input-upgrade-join.json');
+  const sole = run(1500, JOIN_IN, 'solo-probe', 'nr_botsolo');
   const TS = pauseTick(decode(sole.st));
-  const JOIN_IN = writeScript('gen-input-upgrade-join-confirm.json', withPress(probeRows, TS + 20 + CONFIRM_DELAY, 'p1', ['west']));
   const up = run(TS + 220, JOIN_IN, 'upjoin'), ev = decode(up.st);
   const mid = run(TS + 30, JOIN_IN, 'upjoin').st;
   const joins = ofKind(ev, 'JOIN'), picks = ofKind(ev, 'PICK'), pauses = ofKind(ev, 'PHASE', (e) => e.a === PH.UPGRADE), dash = ev.filter((e) => e.kind === 'ENTER' && e.a === 'SPECIAL_DASH' && e.tick > TS);
@@ -253,7 +215,7 @@ let TP;
 // ── AE3 and no duplicate ────────────────────────────────────────────────────────────────────────────────────────────
 {
   const J = 200, JC = J + CONFIRM_DELAY;
-  const MID_IN = writeScript('gen-input-join-mid-confirm.json', withPress(gen('input-join-mid.json'), JC, 'p1', ['west']));
+  const MID_IN = genFile('input-join-mid.json');
   const m = run(800, MID_IN, 'mid'), ev = decode(m.st);
   const before = run(JC - 1, MID_IN, 'mid').st, at = run(JC, MID_IN, 'mid').st;
   const joins = ofKind(ev, 'JOIN', (e) => e.actor === 1), spawns = ofKind(ev, 'SPAWN', (e) => e.tick > JC), after = spawns.map((e) => e.b);
@@ -261,7 +223,7 @@ let TP;
   const [x, lane] = pos(at, 1), want = at['nr.cam_x'] - viewHalf(lane, BLADE_ALLOWANCE) + MARGIN;
   const alternates = after.every((t, i) => i === 0 || t !== after[i - 1] || spawns[i].tick - spawns[i - 1].tick > 0) && Math.abs(n0 - n1) <= 1 && n0 + n1 === after.length;
   const ok = joins.length === 1 && joins[0].tick === JC && joins[0].a === before['nr.lives'] + LIVES && joins[0].b === PH.FIGHT && before['nr.players'] === 1 && at['nr.players'] === 2 &&
-    before['nr.actor_present'][1] === 0 && at['nr.actor_present'][1] === 1 && near(x, want, 0.02) && x < at['nr.cam_x'] - 3 && spawns.length >= 4 && alternates && n0 > 0 && n1 > 0;
+    before['nr.actor_present'][1] === 0 && at['nr.actor_present'][1] === 1 && at['nr.actor_hero'][1] === 1 && near(x, want, 0.02) && !near(x, at['nr.cam_x'] - viewHalf(lane, ALLOWANCE) + MARGIN, 0.1) && spawns.length >= 4 && alternates && n0 > 0 && n1 > 0;
   record('AE3 mid-fight join', ok, `solo, ${before['nr.lives']} lives; pad 2 starts at tick ${J} and confirms at ${JC}: player 2 (the hero left, the blade) stands at x ${x.toFixed(3)} (left edge of the frame: camera ${at['nr.cam_x'].toFixed(3)} - half-width ${viewHalf(lane, BLADE_ALLOWANCE).toFixed(3)} + ${MARGIN} = ${want.toFixed(3)}), the pool goes ${before['nr.lives']} -> ${at['nr.lives']} (+${LIVES}), players 1 -> 2; the ${spawns.length} spawns after it target ${after.join(',')} (${n0} to player 1, ${n1} to player 2)`,
     { joins, spawnTargets: after, x, want, artifact: 'join-events.json' });
   const igns = ofKind(ev, 'START_IGNORED'), joinAll = ofKind(ev, 'JOIN');

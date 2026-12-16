@@ -8,8 +8,8 @@
 //   2. input-2p-full.json (title, both pads join, four waves, clear) is played as input{sequence} steps, counting the frame
 //      loadMedia already ran (docs/solutions/logic-errors/romdev-loadmedia-consumes-frame-one-2026-10-24.md): after each stop
 //      nr.ticks must equal the engine frame count. A screenshot at each screen (the title at tick 30, the join, the fight, the
-//      upgrade screen, the clear screen). At tick 2164 the state is held to the committed golden of the script and at tick
-//      2300 its nr.* whitelist must equal the native binary's state of that tick on the same API, byte for byte; on WebGPU
+//      upgrade screen, the clear screen). At tick 1816 the state is held to the committed golden of the script and at tick
+//      2000 its nr.* whitelist must equal the native binary's state of that tick on the same API, byte for byte; on WebGPU
 //      cw.gpu.api must be 2 with no WebGPU errors; cw.three.missing 0.
 // The session ends with the cart loaded on the title (WebGPU), nothing playing: host{op:play} is never called.
 import { appendFileSync, copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -30,9 +30,9 @@ const PUBLISH = opt('publish') ? resolve(ROOT, opt('publish')) : null;
 const CART = resolve(ROOT, 'build/cart-wgpu/carts/nr.wasc');
 const SCRIPT_ID = '2p-full';
 const SCRIPT = JSON.parse(readFileSync(join(ROOT, SCRIPTS.find((s) => s.id === SCRIPT_ID).input), 'utf8'));
-const GOLDEN_TICK = SCRIPTS.find((s) => s.id === SCRIPT_ID).frames; // 2164, the tick the arena is cleared
-const FRAMES = 2300;
-const SHOTS = [30, 61, 500, 765, 1000, GOLDEN_TICK, 2250]; // title, both joined and the fight begun, a wave, the upgrade screen, the HUD, the clear screen, the clear screen later
+const GOLDEN_TICK = SCRIPTS.find((s) => s.id === SCRIPT_ID).frames; // 1816, the tick the arena is cleared
+const FRAMES = 2000;
+const SHOTS = [30, 61, 500, 640, 1000, GOLDEN_TICK, 1900]; // title, both joined and the fight begun, a wave, the upgrade screen, the HUD, the clear screen, the clear screen later
 mkdirSync(OUT, { recursive: true });
 
 const log = (event, data = {}) => { const l = JSON.stringify({ event, ...data }); console.log(l); appendFileSync(join(OUT, 'events.ndjson'), `${l}\n`); };
@@ -110,7 +110,7 @@ try {
     if (wgpu && (st['cw.gpu.api'] !== 2 || (st['cw.gpu.errors'] ?? 0) !== 0)) fail(`cw.gpu.api ${st['cw.gpu.api']} errors ${st['cw.gpu.errors']}`);
     const heapEnd = await heapBytes();
     summary.apis[api] = { gpu: loaded.gpu, adapter: loaded.gpuAdapter, conformance: conf.conforms, heapBytes: { atTitle: heapTitle, afterRun: heapEnd }, goldenAt: GOLDEN_TICK, goldenProblems: golden, stateEqualToNative: { [FRAMES]: true, [GOLDEN_TICK]: true },
-      checksumAt2300: st['nr.checksum'], 'cw.gpu.api': st['cw.gpu.api'], 'cw.three.missing': st['cw.three.missing'], stops };
+      checksumAt2000: st['nr.checksum'], 'cw.gpu.api': st['cw.gpu.api'], 'cw.three.missing': st['cw.three.missing'], stops };
   }
   // the session is left on the title with nothing playing
   const rest = await call('loadMedia', { platform: 'wasmcart', path: CART, wgpu: true, deterministicSeed: 1, deterministicStepMs: 16.6667 });
@@ -129,6 +129,6 @@ try {
 writeFileSync(join(OUT, 'session-summary.json'), `${JSON.stringify(summary, null, 2)}\n`);
 if (PUBLISH) {
   mkdirSync(PUBLISH, { recursive: true });
-  for (const f of ['session-summary.json', 'events.ndjson', 'left-at-title.png', 'gl-state-f2300.json', 'wgpu-state-f2300.json']) copyFileSync(join(OUT, f), join(PUBLISH, f));
+  for (const f of ['session-summary.json', 'events.ndjson', 'left-at-title.png', 'gl-state-f2000.json', 'wgpu-state-f2000.json']) copyFileSync(join(OUT, f), join(PUBLISH, f));
   for (const api of ['gl', 'wgpu']) for (const s of SHOTS) copyFileSync(join(OUT, `${api}-f${s}.png`), join(PUBLISH, `${api}-f${s}.png`));
 }

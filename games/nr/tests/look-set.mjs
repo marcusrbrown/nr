@@ -29,8 +29,8 @@
 //                      and for player 2 on input-fx-p2.json (tick 103), whose ring is cyan. combat-radius-special (tick 128, state tick 18) shows
 //                      the ring at the full hit radius, 0.56 into its fade. Each asserts the ring's radius, colour scale and flash against the
 //                      values the C computes from the state tick (fx-lib.mjs), and that the ring's samples on the screen carry the player's colour.
-//   title, hud, upgrade, clear  the full game on input-2p-full.json: ticks 30, 1000, 700, 2164. The upgrade pause runs from tick 667 to the pick at 718;
-//                      tick 700 is past the 30-tick grace period and before any pick. Each screen's phase and facts are asserted from the native run's state.
+//   title, hud, upgrade, clear  the full game on input-2p-full.json: ticks 30, 1000, 640, 1816. The upgrade pause runs from tick 607 to the pick at 658;
+//                      tick 640 is past the 30-tick grace period and before any pick. Each screen's phase and facts are asserted from the native run's state.
 // The owner's checklist (CHECKLIST.md) stays unfilled here: it is theirs.
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -134,8 +134,8 @@ const CAPTURES = [
   ['combat-dash-special', 'nr_look', LOOK, 49, 'the dash special into real grunts, tick 9 of the state (frame 2, the widest)', combat('special_dash', 15, 9, 2, [[2, ST.KNOCKDOWN]])],
   ['title', 'nr', `${T}input-2p-full.json`, 30, 'the title screen, player 1 in', screen(PH.TITLE, { 'nr.players': 1, 'nr.wave': 0 })],
   ['hud', 'nr', `${T}input-2p-full.json`, 1000, 'the fight with the HUD, wave 3, both players', screen(PH.FIGHT, { 'nr.players': 2, 'nr.wave': 3, 'nr.cleared': 0, 'nr.game_over': 0 })],
-  ['upgrade', 'nr', `${T}input-2p-full.json`, 700, 'the upgrade choice screen: the pause after wave 2, 33 ticks in, no pick made', screen(PH.UPGRADE, { 'nr.pick_player': -1, 'nr.special_variant': 0, 'nr.wave': 2, 'nr.upgrade_ready': 1 })],
-  ['clear', 'nr', `${T}input-2p-full.json`, 2164, 'the clear screen', screen(PH.CLEAR, { 'nr.cleared': 1, 'nr.game_over': 0, 'nr.wave': 4 })],
+  ['upgrade', 'nr', `${T}input-2p-full.json`, 640, 'the upgrade choice screen: the pause after wave 2, 33 ticks in, no pick made', screen(PH.UPGRADE, { 'nr.pick_player': -1, 'nr.special_variant': 0, 'nr.wave': 2, 'nr.upgrade_ready': 1 })],
+  ['clear', 'nr', `${T}input-2p-full.json`, 1816, 'the clear screen', screen(PH.CLEAR, { 'nr.cleared': 1, 'nr.game_over': 0, 'nr.wave': 4 })],
 ];
 
 const readJson = (p) => JSON.parse(readFileSync(p, 'utf8'));
@@ -154,9 +154,9 @@ function pixels(a, b) {
 }
 
 if (argv.includes('--control')) {
-  // the screen assertions must reject a wrong screen: the upgrade capture taken at tick 765 (after the pick) and the title at tick 1000; the
+  // the screen assertions must reject a wrong screen: the upgrade capture taken at tick 700 (after the pick) and the title at tick 1000; the
   // shockwave captures taken after the ring is gone (tick 150) and at the full radius (128 for the mid-expansion capture)
-  const wrong = [['upgrade', 765], ['title', 1000], ['clear', 1000], ['hud', 700], ['combat-radius-special', 150], ['combat-radius-special-mid', 128]];
+  const wrong = [['upgrade', 700], ['title', 1000], ['clear', 1000], ['hud', 640], ['combat-radius-special', 150], ['combat-radius-special-mid', 128]];
   let bad = 0;
   for (const [name, tick] of wrong) {
     const [, app, input, , , expect] = CAPTURES.find((c) => c[0] === name);

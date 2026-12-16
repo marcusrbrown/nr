@@ -15,12 +15,12 @@ const T = 'games/nr/tests/';
 
 /** id: the script's name in goldens.json; gate: the stem of its tests/gates.json entries; need: requirements checked on the final state.
  * `frames` is the last frame of the run, chosen where the picture is still changing so that the image predicate can see a
- * one-frame shift: 2164 is the last tick the clear screen is still appearing (the arena is cleared at 2103; the screen holds still from
- * 2165), 2099 the tick the last wave ends in the waves script, 790 a tick of the join script where the street moves, 658 the
+ * one-frame shift: 1816 is the tick the street is cleared in the title-to-clear mixed-hero run, 2099 the tick the last wave ends in
+ * the waves script, 790 a tick of the join script where the street moves, 658 the
  * last input of the combat script. The clear screens are static afterwards (the simulation stops and the only thing that
  * moves is the prompt's blink). */
 export const SCRIPTS = [
-  { id: '2p-full', gate: 'nr-2p-full', app: 'nr', input: `${T}input-2p-full.json`, frames: 2164, need: ['phase-clear', 'cleared', 'wave-4', 'heroes-alive', 'two-players'] },
+  { id: '2p-full', gate: 'nr-2p-full', app: 'nr', input: `${T}input-2p-full.json`, frames: 1816, need: ['phase-clear', 'cleared', 'wave-4', 'heroes-alive', 'two-players', 'mixed-heroes', 'hero-lock-full', 'no-selecting', 'no-dropped-events'] },
   { id: 'waves', gate: 'nr-waves', app: 'nr_waves', input: `${T}input-waves.json`, frames: 2099, need: ['cleared', 'wave-4', 'heroes-alive', 'two-players'] },
   { id: 'combat', gate: 'nr-combat', app: 'nr_dummies', input: `${T}input-combat.json`, frames: 658, need: ['heroes-alive', 'two-players'] },
   { id: 'join-mid', gate: 'nr-join-mid', app: 'nr', input: `${T}input-join-mid.json`, frames: 790, need: ['heroes-alive', 'joined-once', 'two-players'] },
@@ -30,7 +30,8 @@ export const SCRIPTS = [
 /** the state every host must reproduce exactly (the actors, the rng, the camera, lights, lives, waves, phase, sounds asked for, the event log, the checksums) */
 export const FIELDS = ['nr.ticks', 'nr.hero_pos', 'nr.hero_clip', 'nr.hero_step', 'nr.hero_frame', 'nr.light_pos', 'nr.light_intensity', 'nr.cam_x', 'nr.cam_left',
   'nr.checksum', 'nr.sim_checksum', 'nr.actor_y', 'nr.actor_vy', 'nr.actor_state', 'nr.actor_state_tick', 'nr.actor_hp', 'nr.actor_facing', 'nr.actor_team', 'nr.actor_invuln',
-  'nr.actor_kind', 'nr.actor_target', 'nr.actor_away', 'nr.actor_present', 'nr.rng', 'nr.wave', 'nr.lives', 'nr.input_count', 'nr.event_count', 'nr.events', 'nr.events_dropped',
+  'nr.actor_kind', 'nr.actor_target', 'nr.actor_away', 'nr.actor_present', 'nr.actor_hero', 'nr.hero_lock', 'nr.select_active', 'nr.select_cursor', 'nr.refused_confirms',
+  'nr.rng', 'nr.wave', 'nr.lives', 'nr.input_count', 'nr.event_count', 'nr.events', 'nr.events_dropped',
   'nr.game_over', 'nr.start_refused', 'nr.upgrade_ready', 'nr.cleared', 'nr.wave_phase', 'nr.players', 'nr.phase', 'nr.special_variant', 'nr.pick_player', 'nr.joins',
   'nr.ignored_starts', 'nr.sfx_count', 'nr.sfx_tick'];
 
@@ -52,6 +53,10 @@ const NEED = {
   'wave-4': [(st) => st['nr.wave'] >= 4, 'wave index 4 not reached'],
   'heroes-alive': [(st) => alive(st, 0) && alive(st, 1), 'a scripted player is not alive'],
   'two-players': [(st) => st['nr.players'] === 2, 'not two players'],
+  'mixed-heroes': [(st) => Array.isArray(st['nr.actor_hero']) && st['nr.actor_hero'][0] === 0 && st['nr.actor_hero'][1] === 1, 'heroes are not [brawler, blade]'],
+  'hero-lock-full': [(st) => st['nr.hero_lock'] === 3, 'hero lock mask is not full (3)'],
+  'no-selecting': [(st) => Array.isArray(st['nr.select_active']) && st['nr.select_active'][0] === 0 && st['nr.select_active'][1] === 0, 'a player is still selecting'],
+  'no-dropped-events': [(st) => st['nr.events_dropped'] === 0, 'events were dropped'],
   'joined-once': [(st) => st['nr.joins'] === 1, 'the mid-fight join did not happen exactly once'],
   'dash-picked': [(st) => st['nr.special_variant'] === 1, 'the dash special was not picked'],
 };
