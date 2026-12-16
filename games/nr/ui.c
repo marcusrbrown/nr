@@ -94,10 +94,29 @@ static void draw_tag(const ui_state *u, int p, float W, float H, float k) {
 }
 
 static void draw_hud(const ui_state *u, float W, float H, float k) {
-  panel(cw_rect_make(40 * k, 32 * k, 360 * k, 130 * k), cw_rgba(0.02f, 0.02f, 0.07f, 0.72f), alpha(CYAN, 0.9f), 4 * k);
+  static const char *const ring[9] = {
+    "..#####..", ".##...##.", "##.....##", "##.....##", "##.....##", "##.....##", "##.....##", ".##...##.", "..#####.."
+  };
+  static const char *const dash[9] = {
+    ".........", "##.......", ".###.....", "..####...", "...#####.", "..####...", ".###.....", "##.......", "........."
+  };
+  const char *const *glyph = u->variant == 1 ? dash : ring;
+  float x = 39 * k, y = 30 * k, w = 549 * k, h = 114 * k;
+  float rx = x + 243 * k;
+  float iy = y + 42 * k;
+  float cell = 6 * k;
   int wave = u->wave > 0 ? u->wave : 1;
-  text(cw_frame_printf("WAVE %d / %d", wave, u->wave_total), 40 * k, 40 * k, 60 * k, WHITE, CW_ALIGN_CENTER, 360 * k);
-  text(cw_frame_printf("LIVES %d", u->lives), 40 * k, 100 * k, 52 * k, u->lives > 1 ? AMBER : PINK, CW_ALIGN_CENTER, 360 * k);
+  const char *name = u->variant == 1 ? "DASH" : "KNOCKBACK";
+  panel(cw_rect_make(x, y, w, h), cw_rgba(0.02f, 0.02f, 0.07f, 0.74f), alpha(CYAN, 0.9f), 3 * k);
+  text(cw_frame_printf("WAVE %d / %d", wave, u->wave_total), x + 15 * k, y + 12 * k, 39 * k, WHITE, CW_ALIGN_LEFT, 0);
+  text(cw_frame_printf("LIVES %d", u->lives), x + 15 * k, y + 54 * k, 39 * k, u->lives > 1 ? AMBER : PINK, CW_ALIGN_LEFT, 0);
+  text("SPECIAL  C / Y", rx, y + 12 * k, 27 * k, WHITE, CW_ALIGN_LEFT, 0);
+  for (int gy = 0; gy < 9; gy++) {
+    for (int gx = 0; gx < 9; gx++) {
+      if (glyph[gy][gx] == '#') cw_r2d_rect(cw_rect_make(rx + gx * cell, iy + gy * cell, cell, cell), WHITE);
+    }
+  }
+  text(name, rx + 63 * k, y + 54 * k, 30 * k, WHITE, CW_ALIGN_LEFT, 0);
   for (int p = 0; p < NR_PLAYERS; p++) draw_tag(u, p, W, H, k);
 }
 
