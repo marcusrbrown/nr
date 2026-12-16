@@ -275,7 +275,7 @@ flowchart LR
 
 **Verification:** all blade clips installed in both accents plus glow, with provenance.
 
-- [ ] **Unit 7: Gates, goldens, memory and evidence**
+- [x] **Unit 7: Gates, goldens, memory and evidence**
 
 **Goal:** Re-baseline title-flow runs, add the two-hero run, extend every gate, measure memory once, and capture the blade look set.
 
