@@ -30,6 +30,7 @@ set(NR_PERF_CONTROL_MS 0.5 CACHE STRING "Milliseconds the control build spins pe
 set(NR_BLADE_MASK 0 CACHE STRING "Bit mask of the players that hold the blade in the builds without a title")
 option(NR_EXTRA_LIGHT "Add a fifth point light to the scene (missing-state control build)" OFF)
 option(NR_NO_FX_RING "Do not build the knockback special's ground ring and disc (control build of the shockwave check)" OFF)
+option(NR_NO_GLOW "Do not build the blade's glow planes (reference build of the glow check)" OFF)
 
 set(NR_APPS nr nr_waves nr_dummies nr_blade nr_look nr_bot nr_bot1 nr_botfull nr_botsolo nr_stress nr_arena_bare nr_stage nr_lit_h nr_lit_v nr_lit_h_flat nr_lit_v_flat nr_lit_h_left nr_lit_v_left nr_lit_h_left_flat nr_lit_v_left_flat nr_solo_0 nr_solo_1 nr_solo_2 nr_bare)
 set(previous "")
@@ -105,7 +106,7 @@ foreach(app ${NR_APPS})
   target_compile_definitions(${app} PRIVATE NR_LIT_TEST=${lit} NR_FLAT_NORMALS=${flat} NR_NO_HEROES=${bare}
     NR_STAGE_LEGACY=${legacy} NR_LIT_FACE=${face} NR_DUMMIES=${dummies} NR_LOOK=${look} NR_BOT_MASK=${bot_mask} NR_BOT_FOCUS=${bot_focus} NR_NO_TITLE=${no_title} NR_STRESS=${stress}
     NR_REVERSE_DEPTH=$<BOOL:${NR_REVERSE_DEPTH}> NR_PERF=$<BOOL:${NR_PERF}> NR_PERF_CONTROL=$<BOOL:${NR_PERF_CONTROL}>
-    NR_PERF_CONTROL_MS=${NR_PERF_CONTROL_MS} NR_EXTRA_LIGHT=$<BOOL:${NR_EXTRA_LIGHT}> NR_NO_FX_RING=$<BOOL:${NR_NO_FX_RING}> NR_BLADE_MASK=${blade_mask} NR_BLADE_SCENE=${blade_scene})
+    NR_PERF_CONTROL_MS=${NR_PERF_CONTROL_MS} NR_EXTRA_LIGHT=$<BOOL:${NR_EXTRA_LIGHT}> NR_NO_FX_RING=$<BOOL:${NR_NO_FX_RING}> NR_NO_GLOW=$<BOOL:${NR_NO_GLOW}> NR_BLADE_MASK=${blade_mask} NR_BLADE_SCENE=${blade_scene})
   target_compile_options(${app} PRIVATE -ffp-contract=off -Wall -Wextra)
   # the apps run cwpack on the same manifest and share its import cache: one at a time
   if(previous)
