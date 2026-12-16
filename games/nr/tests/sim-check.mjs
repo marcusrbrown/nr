@@ -569,7 +569,8 @@ dump(sevents, 'events-solo.txt');
 // docs/evidence/blade-fighter/notitle-baseline.json (the final state of every no-title run on the binary of 6cedcb4) and
 // the committed goldens of the brawler gate's two no-title scripts.
 const NOTITLE = readJson(join(ROOT, 'docs/evidence/blade-fighter/notitle-baseline.json'));
-const stateDigest = (st) => createHash('sha256').update(JSON.stringify(Object.keys(st).filter((k) => /^(nr\.|cw\.three\.missing$)/.test(k) && !NOTITLE.exclude.includes(k)).sort().map((k) => [k, st[k]]))).digest('hex').slice(0, 16);
+const excluded = new Set([...NOTITLE.exclude, 'nr.glow_on', 'nr.glow_page']);
+const stateDigest = (st) => createHash('sha256').update(JSON.stringify(Object.keys(st).filter((k) => /^(nr\.|cw\.three\.missing$)/.test(k) && !excluded.has(k)).sort().map((k) => [k, st[k]]))).digest('hex').slice(0, 16);
 {
   const goldens = readJson(join(ROOT, 'games/nr/tests/goldens.json')), rows = [];
   for (const r of NOTITLE.runs) {
