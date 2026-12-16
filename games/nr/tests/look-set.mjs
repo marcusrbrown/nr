@@ -3,9 +3,12 @@
 // captures; for each, <out>/set.json records the cart's size against the native's, the number of differing pixels, and whether
 // the whitelisted simulation state (games/nr/tests/brawler.mjs FIELDS) is equal. The pictures kept are the native ones.
 //
-//   CW_TEST_GPU=desktop node games/nr/tests/look-set.mjs [--out docs/evidence/combat-slice/look] [--work out/unit8/look] [--only name,name] [--control]
-//   --only takes some of the captures (a prefix of a name selects it) and leaves set.json alone. --control takes the screens at a
-//   wrong tick and requires their phase assertions to reject them.
+//   CW_TEST_GPU=desktop node games/nr/tests/look-set.mjs [--out docs/evidence/combat-slice/look] [--work out/unit8/look] [--only name,name] [--one-light dir] [--control]
+//   --only takes some of the captures (a prefix of a name selects it) and writes set.json only to an --out other than the default. --control takes
+//   the screens at a wrong tick and requires their assertions to reject them. --one-light names a directory holding `nr` and `nr.wasc`
+//   built from games/nr/assets with only arena/lights.json changed: the magenta and cyan neons at intensity 0 (the blade idle captures).
+//
+//   CW_TEST_GPU=desktop node games/nr/tests/look-set.mjs --only blade --work out/r18 --out docs/evidence/blade-fighter/look --one-light out/r18/onelight
 //
 // The set (file: what it shows):
 //   idle-light-0/1/2   the hero idle under only neon light 0, 1 or 2 (nr_solo_*), tick 60
@@ -31,9 +34,12 @@
 //                      values the C computes from the state tick (fx-lib.mjs), and that the ring's samples on the screen carry the player's colour.
 //   title, hud, upgrade, clear  the full game on input-2p-full.json: ticks 30, 1000, 640, 1816. The upgrade pause runs from tick 607 to the pick at 658;
 //                      tick 640 is past the 30-tick grace period and before any pick. Each screen's phase and facts are asserted from the native run's state.
+//   blade-p1-*, blade-p2-*  only with --only blade: the blade fighter (R18) alone, picked at the title by player 1 (magenta) or player 2
+//                      (cyan) on the same solo script (SOLO) on that player's pad: idle at tick 80 under the amber neon alone (--one-light),
+//                      Guard held at 100, and at 168 hit 2 on tick 8 of its state (frame 35) with grunt 2 three ticks into its knockdown.
 // The owner's checklist (CHECKLIST.md) stays unfilled here: it is theirs.
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import { loadAtlas, readImage } from './look-lib.mjs';
 import { cartWgpu, nativeWgpu } from './capture-lib.mjs';
 import { FIELDS, ROOT } from './brawler.mjs';
@@ -44,10 +50,26 @@ const opt = (k, d) => { const i = argv.indexOf(`--${k}`); return i >= 0 && argv[
 const OUT = resolve(ROOT, opt('out', 'docs/evidence/combat-slice/look'));
 const WORK = resolve(ROOT, opt('work', 'out/unit8/look'));
 const ONLY = opt('only', '')?.split(',').filter(Boolean) ?? [];
+const ONE_LIGHT = opt('one-light', null);
 mkdirSync(OUT, { recursive: true });
 mkdirSync(join(WORK, 'cart'), { recursive: true });
 
 const T = 'games/nr/tests/';
+const BLADE_ON = ONLY.some((prefix) => prefix.startsWith('blade'));
+// the solo blade run: start, a right tap to the blade, attack to confirm, start; then Guard (east) held, a walk right and three attacks
+const SOLO = [[1], [21, 'start'], [23], [25, 'right'], [27], [30, 'west'], [32], [61, 'start'], [62], [92, 'east'], [108], [125, 'right'], [146, 'west'], [148], [160, 'west'], [162], [174, 'west'], [176]];
+const soloInput = (p) => {
+  if (!BLADE_ON) return null;
+  const f = relative(ROOT, join(WORK, `input-blade-solo-p${p + 1}.json`));
+  const rows = SOLO.map(([frame, button]) => {
+    const pad = button ? [button] : [];
+    return { frame, buttons: p ? [] : pad, pad2: { buttons: p ? pad : [] } };
+  });
+  writeFileSync(resolve(ROOT, f), JSON.stringify(rows));
+  return f;
+};
+const SOLO1 = soloInput(0), SOLO2 = soloInput(1);
+const oneLight = ONE_LIGHT ? { exe: join(resolve(ROOT, ONE_LIGHT), 'nr'), cart: join(resolve(ROOT, ONE_LIGHT), 'nr.wasc') } : { missing: true };
 const IDLE = `${T}input-idle.json`;
 const LOOK = `${T}input-look.json`;
 // nr_state (games/nr/sim.h) of the states the combat captures assert
@@ -91,6 +113,28 @@ function ring(p, t, { minFraction = 0.4 } = {}) {
 }
 const both = (...fns) => (st, img) => fns.flatMap((f) => f(st, img));
 const PH = { TITLE: 0, FIGHT: 1, UPGRADE: 2, CLEAR: 3 };
+const BLADE = BLADE_ON && JSON.parse(readFileSync(join(ROOT, 'games/nr/assets/atlases/blade.json'), 'utf8'));
+const B = { IDLE: 0, HIT2: 23, GUARD: 26 };
+/** What a blade capture must show: the fight with one player, player `p`'s slot the one present, holding the blade with her glow
+ * shown, in `state` (on `tick` of it when given) drawing a frame of `clip` (`frame` when given), and with `grunt` grunt 2 in
+ * knockdown on tick 3 of it within 1.7 units of her on x. */
+function blade(p, state, clip, { tick = null, frame = null, grunt = false } = {}) {
+  return (st) => {
+    const out = [], c = BLADE.clips.find((k) => k.name === clip), f = st['nr.hero_frame'][p], x = (i) => st['nr.hero_pos'][i * 3];
+    if (st['nr.phase'] !== PH.FIGHT || st['nr.players'] !== 1) out.push(`phase ${st['nr.phase']} with ${st['nr.players']} players, not the fight with 1`);
+    if (st['nr.actor_present'][p] !== 1 || st['nr.actor_present'][1 - p] !== 0) out.push(`present slots ${JSON.stringify(st['nr.actor_present'].slice(0, 2))}, not player ${p} alone`);
+    if (st['nr.actor_hero'][p] !== 1 || st['nr.glow_on'][p] !== 1) out.push(`player ${p} holds hero ${st['nr.actor_hero'][p]} with glow ${st['nr.glow_on'][p]}, not the blade with her glow`);
+    if (st['nr.actor_state'][p] !== state || (tick !== null && st['nr.actor_state_tick'][p] !== tick)) out.push(`player ${p} is in state ${st['nr.actor_state'][p]} tick ${st['nr.actor_state_tick'][p]}, not ${state}${tick !== null ? ` tick ${tick}` : ''}`);
+    if (frame !== null ? f !== frame : f < c.first || f >= c.first + c.count) out.push(`player ${p} draws frame ${f}, not ${frame ?? `one of ${clip} (${c.first}-${c.first + c.count - 1})`}`);
+    if (grunt) {
+      if (st['nr.actor_kind'][2] !== 2 || st['nr.actor_state'][2] !== ST.KNOCKDOWN || st['nr.actor_state_tick'][2] !== 3) out.push(`actor 2 is kind ${st['nr.actor_kind'][2]} in state ${st['nr.actor_state'][2]} tick ${st['nr.actor_state_tick'][2]}, not a grunt in knockdown tick 3`);
+      if (Math.abs(x(2) - x(p)) > 1.7) out.push(`grunt 2 is ${Math.abs(x(2) - x(p)).toFixed(2)} units from her on x`);
+    }
+    return out;
+  };
+}
+/** Exactly one light lit, the amber neon (index 2). */
+const amberOnly = (st) => { const on = st['nr.light_intensity'].flatMap((v, i) => (v > 0 ? [i] : [])); return on.length === 1 && on[0] === 2 ? [] : [`lights lit ${JSON.stringify(on)}, not the amber neon (2) alone`]; };
 /** What a screen capture must show in the native run's state: the phase (nr_phase) and the facts that tell the screen from its
  * neighbours. `facts` maps a state field to the value it must have. Returns the problems found. */
 function screen(phase, facts = {}) {
@@ -136,7 +180,15 @@ const CAPTURES = [
   ['hud', 'nr', `${T}input-2p-full.json`, 1000, 'the fight with the HUD, wave 3, both players', screen(PH.FIGHT, { 'nr.players': 2, 'nr.wave': 3, 'nr.cleared': 0, 'nr.game_over': 0 })],
   ['upgrade', 'nr', `${T}input-2p-full.json`, 640, 'the upgrade choice screen: the pause after wave 2, 33 ticks in, no pick made', screen(PH.UPGRADE, { 'nr.pick_player': -1, 'nr.special_variant': 0, 'nr.wave': 2, 'nr.upgrade_ready': 1 })],
   ['clear', 'nr', `${T}input-2p-full.json`, 1816, 'the clear screen', screen(PH.CLEAR, { 'nr.cleared': 1, 'nr.game_over': 0, 'nr.wave': 4 })],
+  ...(BLADE_ON ? [0, 1].flatMap((p) => {
+    const n = `blade-p${p + 1}`, input = p ? SOLO2 : SOLO1, who = `the blade alone, player ${p + 1} (${p ? 'cyan' : 'magenta'})`;
+    return [[`${n}-idle-light`, 'nr', input, 80, `${who}, idle under the amber neon alone`, both(blade(p, B.IDLE, 'idle'), amberOnly), oneLight],
+      [`${n}-combo`, 'nr', input, 168, `${who}, hit 2 of the sword combo (state tick 8, frame 35) beside grunt 2 in its knockdown`, blade(p, B.HIT2, 'hit2', { tick: 8, frame: 35, grunt: true })],
+      [`${n}-guard`, 'nr', input, 100, `${who}, holding Guard`, blade(p, B.GUARD, 'guard')]];
+  }) : []),
 ];
+const selected = CAPTURES.filter(([name]) => !ONLY.length || ONLY.some((prefix) => name.startsWith(prefix)));
+if (!selected.length) throw new Error('No captures match --only');
 
 const readJson = (p) => JSON.parse(readFileSync(p, 'utf8'));
 const keep = (s) => Object.fromEntries(Object.entries(s).filter(([k]) => /^(nr\.|cw\.three\.|cw\.gpu\.)/.test(k) && !/^nr\.(bot_log|perf)/.test(k)));
@@ -156,13 +208,20 @@ function pixels(a, b) {
 if (argv.includes('--control')) {
   // the screen assertions must reject a wrong screen: the upgrade capture taken at tick 700 (after the pick) and the title at tick 1000; the
   // shockwave captures taken after the ring is gone (tick 150) and at the full radius (128 for the mid-expansion capture)
-  const wrong = [['upgrade', 700], ['title', 1000], ['clear', 1000], ['hud', 640], ['combat-radius-special', 150], ['combat-radius-special-mid', 128]];
+  // with --only blade: idle under the three neons (the shipped build), the combo before hit 2 (160) and Guard at idle (80); player 1's
+  // capture on player 2's script (the wrong slot)
+  const wrong = [['upgrade', 700], ['title', 1000], ['clear', 1000], ['hud', 640], ['combat-radius-special', 150], ['combat-radius-special-mid', 128],
+    ['blade-p1-idle-light', 80], ['blade-p2-idle-light', 80], ['blade-p1-combo', 160], ['blade-p2-combo', 160],
+    ['blade-p1-guard', 80], ['blade-p2-guard', 80], ['blade-p1-guard', 100, SOLO2]]
+    .filter(([name]) => selected.some(([id]) => name === id));
   let bad = 0;
-  for (const [name, tick] of wrong) {
+  if (!wrong.length) throw new Error('No controls match --only');
+  for (const [name, tick, otherInput] of wrong) {
     const [, app, input, , , expect] = CAPTURES.find((c) => c[0] === name);
-    const r = nativeWgpu(app, join(WORK, `control-${name}`), tick, { input, inputDir: join(WORK, 'input') });
+    const base = join(WORK, `control-${name}-${tick}`);
+    const r = nativeWgpu(app, base, tick, { input: otherInput ?? input, inputDir: join(WORK, 'input') });
     if (r.status !== 0) { bad++; console.log(`control ${name} t${tick}: native run failed`); continue; }
-    const problems = expect(readJson(join(WORK, `control-${name}.json`)), readImage(join(WORK, `control-${name}.png`)));
+    const problems = expect(readJson(`${base}.json`), readImage(`${base}.png`));
     console.log(`${problems.length ? 'rejected' : 'NOT REJECTED'} ${name} at tick ${tick}: ${problems.join('; ') || 'no problem found'}`);
     if (!problems.length) bad++;
   }
@@ -172,26 +231,29 @@ if (argv.includes('--control')) {
 
 const set = [];
 let failed = 0;
-for (const [name, app, input, frames, what, expect] of CAPTURES) {
-  if (ONLY.length && !ONLY.some((o) => name.startsWith(o))) continue;
+for (const [name, app, input, frames, what, expect, host = {}] of selected) {
+  if (host.missing) { failed++; console.log(`FAIL ${name}: --one-light is required`); continue; }
   const nat = join(WORK, name), cart = join(WORK, 'cart', name);
-  const rn = nativeWgpu(app, nat, frames, { input, inputDir: join(WORK, 'input') }), rc = cartWgpu(app, cart, frames, { input });
-  if (rn.status !== 0 || rc.status !== 0) { failed++; console.log(`FAIL ${name}: native ${rn.status} cart ${rc.status} ${(rn.stderr || rc.stderr || '').slice(-200)}`); continue; }
+  const rn = nativeWgpu(app, nat, frames, { input, inputDir: join(WORK, 'input'), exe: host.exe }), rc = cartWgpu(app, cart, frames, { input, cart: host.cart });
+  if (rn.status !== 0 || rc.status !== 0) { failed++; console.log(`FAIL ${name}: native ${rn.status} cart ${rc.status} ${(rn.status !== 0 ? rn.stderr : rc.stderr).slice(-200)}`); continue; }
   const ns = readJson(`${nat}.json`), cs = readJson(`${cart}.json`);
   const problems = expect ? expect(ns, readImage(`${nat}.png`)) : [];
   if (problems.length) { failed++; console.log(`FAIL ${name}: ${problems.join('; ')}`); continue; }
-  const fields = FIELDS.filter((f) => ns[f] !== undefined);
-  const simStateEqual = fields.every((f) => JSON.stringify(ns[f]) === JSON.stringify(cs[f]));
+  const isBlade = name.startsWith('blade-');
+  const fields = isBlade ? [...FIELDS, 'nr.glow_on', 'nr.glow_page'] : FIELDS.filter((f) => ns[f] !== undefined);
+  const simStateEqual = fields.every((f) => ns[f] !== undefined && JSON.stringify(ns[f]) === JSON.stringify(cs[f]));
   const fxFields = Object.keys(ns).filter((f) => f.startsWith('nr.fx_')), fxStateEqual = fxFields.every((f) => JSON.stringify(ns[f]) === JSON.stringify(cs[f]));
   const px = pixels(`${nat}.png`, `${cart}.png`);
   copyFileSync(`${nat}.png`, join(OUT, `${name}.png`));
-  writeFileSync(join(OUT, `${name}.json`), `${JSON.stringify(keep(ns), null, 1)}\n`);
-  const row = { name, what, app, input, tick: frames, file: `${name}.png`, nativeMissing: ns['cw.three.missing'], cartMissing: cs['cw.three.missing'], cartVsNative: { ...px, simStateEqual, fieldsCompared: fields.length, fxStateEqual, fxFieldsCompared: fxFields.length } };
+  if (!isBlade) writeFileSync(join(OUT, `${name}.json`), `${JSON.stringify(keep(ns), null, 1)}\n`);
+  const facts = isBlade ? Object.fromEntries(['nr.phase', 'nr.players', 'nr.actor_present', 'nr.actor_hero', 'nr.glow_on', 'nr.actor_kind', 'nr.actor_state', 'nr.actor_state_tick', 'nr.hero_frame', 'nr.light_intensity']
+    .map((k) => [k, Array.isArray(ns[k]) ? ns[k].slice(0, k === 'nr.light_intensity' ? 4 : 6) : ns[k]])) : undefined;
+  const row = { name, what, app, input: isBlade ? `the solo script (look-set.mjs SOLO) on pad ${input === SOLO2 ? 2 : 1}` : input, ...(host.exe ? { build: 'arena/lights.json: magenta and cyan intensity 0' } : {}), tick: frames, file: `${name}.png`, facts, nativeMissing: ns['cw.three.missing'], cartMissing: cs['cw.three.missing'], cartVsNative: { ...px, simStateEqual, fieldsCompared: fields.length, fxStateEqual, fxFieldsCompared: fxFields.length } };
   if (!px.identical || !simStateEqual || !fxStateEqual || ns['cw.three.missing'] !== 0 || cs['cw.three.missing'] !== 0) failed++;
   set.push(row);
   console.log(`${name.padEnd(24)} ${app.padEnd(14)} t${String(frames).padEnd(5)} cart vs native: ${px.identical ? 'identical pixels' : `${px.differingPixels} px differ, max ${px.maxChannelDiff}`}, state ${simStateEqual ? 'equal' : 'DIFFERS'}, fx ${fxStateEqual ? 'equal' : 'DIFFERS'} (${fxFields.length}), missing ${ns['cw.three.missing']}/${cs['cw.three.missing']}`);
 }
 const info = { hosts: { native: 'native binary on WebGPU (Dawn on Metal, offscreen)', cart: 'build/cart-wgpu in headless Chromium on WebGPU' }, size: [1920, 1080], captures: set.length, set };
-if (!ONLY.length) writeFileSync(join(OUT, 'set.json'), `${JSON.stringify(info, null, 2)}\n`);
+if (!failed && (!ONLY.length || OUT !== resolve(ROOT, 'docs/evidence/combat-slice/look'))) writeFileSync(join(OUT, 'set.json'), `${JSON.stringify(info, null, 2)}\n`);
 console.log(failed ? `${failed} problem(s)` : `${set.length} captures: cart pixel-identical to native with equal state -> ${OUT}`);
 process.exit(failed ? 1 : 0);
