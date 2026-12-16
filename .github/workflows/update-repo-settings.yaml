@@ -1,0 +1,21 @@
+name: Update Repo Settings
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/settings.yml'
+  schedule:
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  update-repo-settings:
+    name: Update Repo Settings
+    secrets:
+      APPLICATION_ID: ${{ secrets.APPLICATION_ID }}
+      APPLICATION_PRIVATE_KEY: ${{ secrets.APPLICATION_PRIVATE_KEY }}
+    uses: bfra-me/.github/.github/workflows/update-repo-settings.yaml@e62de417e8e22026f63890558ace7c574ee2a31f # v4.39.0

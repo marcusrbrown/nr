@@ -1,0 +1,28 @@
+_extends: .github:common-settings.yaml
+
+repository:
+  name: nr
+  description: Cyberpunk belt-scroll beat 'em up built on Cartwheel for native and wasmcart targets
+  topics: gamedev, c, cartwheel, wasmcart, beat-em-up, neon-rebellion
+  allow_squash_merge: true
+  allow_merge_commit: false
+  allow_rebase_merge: false
+  allow_auto_merge: false
+  delete_branch_on_merge: true
+
+branches:
+  - name: main
+    protection:
+      required_status_checks:
+        strict: true
+        contexts:
+          - portable-checks
+          - Fro Bot
+      enforce_admins: true
+      required_pull_request_reviews:
+        required_approving_review_count: 1
+        dismiss_stale_reviews: true
+        require_code_owner_reviews: false
+      required_conversation_resolution: true
+      restrictions: null
+      required_linear_history: true

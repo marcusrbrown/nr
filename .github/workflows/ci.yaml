@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash -Eeuo pipefail {0}
+
+jobs:
+  portable-checks:
+    name: portable-checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout branch
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Shell syntax
+        run: |
+          while IFS= read -r -d '' f; do
+            bash -n "$f"
+          done < <(git ls-files -z -- '*.sh')
+
+      - name: Node syntax
+        run: |
+          while IFS= read -r -d '' f; do
+            node --check "$f"
+          done < <(git ls-files -z -- '*.mjs')
+
+      - name: Python syntax
+        run: |
+          while IFS= read -r -d '' f; do
+            python3 -c 'import pathlib,sys; p=pathlib.Path(sys.argv[1]); compile(p.read_text(encoding="utf-8"), str(p), "exec")' "$f"
+          done < <(git ls-files -z -- '*.py')
+
+      - name: JSON validity
+        run: |
+          git ls-files -z -- '*.json' ':!docs/evidence/**' | xargs -0 -n 100 node -e '
+            for (const file of process.argv.slice(1)) JSON.parse(require("node:fs").readFileSync(file, "utf8"));'
+
+      - name: Deterministic asset checks
+        run: |
+          node games/nr/assets/arena/gen-arena.mjs --check
+          node games/nr/assets/audio/gen-audio.mjs --check
+          node scripts/gen-pins-table.mjs --check docs/decisions/0001-engine-and-toolchain-pins.md
+          node games/spike/tools/gen-placeholders.mjs
+          node games/litspike/tools/gen-lit-placeholders.mjs
+          git diff --exit-code -- \
+            games/spike/assets \
+            games/litspike/assets
