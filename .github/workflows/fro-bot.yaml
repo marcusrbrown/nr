@@ -22,6 +22,17 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: >-
+    fro-bot-${{
+      (github.event_name == 'pull_request' && github.event.pull_request.head.sha) ||
+      github.event.issue.number ||
+      github.event.pull_request.number ||
+      github.run_id
+    }}
+  cancel-in-progress: false
+  queue: max
+
 env:
   PR_REVIEW_PROMPT: |
     You are reviewing a pull request for marcusrbrown/nr (Neon Rebellion).
@@ -95,15 +106,11 @@ jobs:
       contents: read
       issues: write
       pull-requests: write
+    # The S3 session lease is repo-wide, so every run of this job shares one group.
     concurrency:
-      group: >-
-        fro-bot-${{
-          (github.event_name == 'pull_request' && github.event.pull_request.head.sha) ||
-          github.event.issue.number ||
-          github.event.pull_request.number ||
-          github.run_id
-        }}
+      group: fro-bot-action-session-store
       cancel-in-progress: false
+      queue: max
     if: >-
       (
         github.event_name == 'issues' &&
@@ -173,8 +180,10 @@ jobs:
           github.event_name != 'issue_comment' ||
           github.event.issue.pull_request == null ||
           steps.prehead.outputs.skip == 'false'
-        uses: fro-bot/agent@df8363124ec5ce98e373899e96d5ddcef7e56b52 # v0.167.0
+        uses: fro-bot/agent@d2a51a03d7c22b64e0a83d26bda19e72a6bdd710 # v0.167.1
         env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.FRO_BOT_S3_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.FRO_BOT_S3_SECRET_ACCESS_KEY }}
           TASK_PROMPT: >-
             ${{
               (github.event_name == 'pull_request' && env.PR_REVIEW_PROMPT)
@@ -182,7 +191,13 @@ jobs:
               || ''
             }}
         with:
-          isolate-agent: true
+          isolate-agent: 'true'
+          s3-backup: 'true'
+          s3-bucket: ${{ vars.FRO_BOT_S3_BUCKET }}
+          aws-region: ${{ vars.FRO_BOT_S3_REGION }}
+          s3-prefix: ${{ vars.FRO_BOT_S3_PREFIX }}
+          s3-expected-bucket-owner: ${{ vars.FRO_BOT_S3_EXPECTED_BUCKET_OWNER }}
+          s3-sse-encryption: AES256
           output-mode: auto
           trusted-head-sha: ${{ github.event.pull_request.head.sha || steps.prehead.outputs.sha }}
           auth-json: ${{ secrets.OPENCODE_AUTH_JSON }}
@@ -215,9 +230,9 @@ jobs:
           persist-credentials: false
 
       - name: Run Fro Bot oversight
-        uses: fro-bot/agent@df8363124ec5ce98e373899e96d5ddcef7e56b52 # v0.167.0
+        uses: fro-bot/agent@d2a51a03d7c22b64e0a83d26bda19e72a6bdd710 # v0.167.1
         with:
-          isolate-agent: true
+          isolate-agent: 'true'
           output-mode: auto
           auth-json: ${{ secrets.OPENCODE_AUTH_JSON }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
