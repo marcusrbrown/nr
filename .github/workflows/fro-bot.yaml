@@ -80,9 +80,11 @@ env:
     - No secret logging.
     - Maintain exactly one open report issue authored by github-actions[bot]:
       "Daily Fro Bot Report — YYYY-MM-DD (UTC)".
-      Match that exact title format and that author. Create or update today's
-      issue body first. Only after success, close older matching reports with a
-      link to the new issue. Never close other issues.
+      Find today's exact title among that author's open and closed issues.
+      Reopen it if closed. Create it only if missing. Update the body, then
+      read the issue back to verify it is open. Only then close older reports
+      with the same author and title format, linking each to today's issue.
+      Never close other issues.
 
 jobs:
   fro-bot:
@@ -140,13 +142,26 @@ jobs:
           PR_NUMBER: ${{ github.event.issue.number }}
         run: |
           set -euo pipefail
-          sha=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" |
-            jq -er --arg repo "$GITHUB_REPOSITORY" '
-              select(.head.repo.full_name == $repo and .head.repo.fork == false)
-              | .head.sha | select(test("^[0-9a-f]{40}$"))')
-          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          head=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" |
+            jq -ers --arg repo "$GITHUB_REPOSITORY" '
+              select(length == 1) | .[0].head
+              | select(.repo.full_name | type == "string" and length > 0)
+              | select(.repo.fork | type == "boolean")
+              | select(.sha | type == "string" and length == 40 and test("^[0-9a-f]{40}$"))
+              | if .repo.fork or .repo.full_name != $repo then "fork" else .sha end')
+          if [ "$head" = fork ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::Skipping Fro Bot on a cross-repository PR."
+          else
+            echo "sha=$head" >> "$GITHUB_OUTPUT"
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Checkout repository
+        if: >-
+          github.event_name != 'issue_comment' ||
+          github.event.issue.pull_request == null ||
+          steps.prehead.outputs.skip == 'false'
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           fetch-depth: 0
@@ -154,6 +169,10 @@ jobs:
           persist-credentials: false
 
       - name: Run Fro Bot
+        if: >-
+          github.event_name != 'issue_comment' ||
+          github.event.issue.pull_request == null ||
+          steps.prehead.outputs.skip == 'false'
         uses: fro-bot/agent@df8363124ec5ce98e373899e96d5ddcef7e56b52 # v0.167.0
         env:
           TASK_PROMPT: >-
