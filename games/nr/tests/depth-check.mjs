@@ -4,11 +4,12 @@
 // pixels at the top of the frame; docs/evidence/combat-slice/README.md, "Image tolerance calibration"). The knockback special's shockwave (the
 // ring and disc on the ground, games/nr/main.c) is checked here too: it writes no depth and stands in the draw order after the street and
 // before every solid and actor, at a height above the street and below the sidewalk, so it has no depth to tie with and the solids that
-// stand on the street are drawn over it. The check reads
+// stand on the street are drawn over it. The blade glow overlay is checked as well: its mask has opaque black occluders, so
+// it must be additive, draw after actors and write no depth. The check reads
 // games/nr/assets/arena/layout.json (every box and plane the street block draws; decals do not write depth), builds the six
 // faces of every box and the front face of every plane, and reports each coplanar overlapping same-facing pair. With --control it
-// adds a pair that ties (the sky's haze bands at one depth, as before the fix) and a ring that is ordered with the street's decals, at the
-// street's height and writes depth, and must find all three.
+// adds a pair that ties (the sky's haze bands at one depth, as before the fix), a ring that is ordered with the street's decals at the
+// street's height and writes depth, and a glow ordered before the actors, and must find all planted faults.
 //
 //   node games/nr/tests/depth-check.mjs [--eps 0.004] [--out <dir>] [--control]
 //
@@ -88,14 +89,37 @@ if (!(fx.FX_Y > decalTop && fx.FX_Y < groundTop)) ringProblems.push(`height: the
 if (!/depth_write = false/.test(fxBuild)) ringProblems.push('depth: the ring writes depth');
 if (!/blending = T3_ADDITIVE_BLENDING/.test(fxBuild) || /transparent = true/.test(fxBuild)) ringProblems.push('list: the ring is not an additive, opaque-list material');
 if (!/render_order = FX_ORDER/.test(fxBuild)) ringProblems.push('order: the ring meshes do not take FX_ORDER');
-const strays = orders.filter((o) => o !== 'FX_ORDER' && o !== '-10' && o !== 's->order');
+const strays = orders.filter((o) => o !== 'FX_ORDER' && o !== 'GLOW_ORDER' && o !== '-10' && o !== 's->order');
 if (strays.length) ringProblems.push(`order: other render orders in main.c: ${strays.join(', ')}`);
 const ringOk = CONTROL ? ringProblems.some((p) => p.startsWith('order: the ring\'s render order')) && ringProblems.some((p) => p.startsWith('height')) && ringProblems.some((p) => p.startsWith('depth')) : ringProblems.length === 0;
 const ringText = `shockwave: render order ${fx.FX_ORDER} (decals ${decalOrder}, depth-writing solids ${writerOrder}, actors 0), height ${fx.FX_Y} (decals ${decalTop}, sidewalk top ${groundTop}), depth write ${/depth_write = false/.test(fxBuild) ? 'off' : 'ON'}; ${ringProblems.length} problem(s)${ringProblems.length ? `\n${ringProblems.map((p) => `  ${p}`).join('\n')}` : ''}\n`;
 
-const ok = (CONTROL ? ties.some((t) => t.a.startsWith('haze') && t.b.startsWith('haze')) : ties.length === 0) && ringOk;
-const text = `${ok ? 'PASS' : 'FAIL'} ${CONTROL ? 'control: the planted tie and the planted ring ordering faults are found' : 'no two coplanar same-facing faces overlap and the shockwave is ordered'}: ${solids.length} boxes and planes, ${all.length} faces, eps ${EPS}; ${ties.length} tie(s)${ties.length ? `\n${ties.map((t) => `  ${t.a} / ${t.b}: ${t.axis}${t.dir > 0 ? '+' : '-'} at ${t.at.map((v) => v.toFixed(3)).join(' / ')}, area ${t.area}`).join('\n')}` : ''}\nnearest overlapping same-facing pair beyond eps: ${nearest === Infinity ? 'none' : nearest.toFixed(4)}\n${ringText}`;
+const parseDefine = (src, name) => {
+  const m = src.match(new RegExp(`#define ${name} ([^\\s/]+)`));
+  return m ? Number(m[1].replace(/f$/, '')) : NaN;
+};
+const glowSrc = CONTROL ? mainSrc.replace(/#define GLOW_ORDER\s+1\b/, '#define GLOW_ORDER -1') : mainSrc;
+const glowOrder = parseDefine(glowSrc, 'GLOW_ORDER');
+const glowOffset = parseDefine(glowSrc, 'GLOW_OFFSET');
+const laneEps = parseDefine(mainSrc, 'LANE_EPS');
+const glowBuild = glowSrc.slice(glowSrc.indexOf('static void glow_build(void) {'), glowSrc.indexOf('static void glow_sync('));
+const animSrc = readFileSync(join(ROOT, 'games/nr/anim.c'), 'utf8');
+const glowMat = animSrc.slice(animSrc.indexOf('t3_material *nr_atlas_glow_material('), animSrc.indexOf('t3_geometry *nr_atlas_geometry('));
+const glowProblems = [];
+if (!(glowOrder > 0)) glowProblems.push(`order: GLOW_ORDER ${glowOrder} is not after actors (0)`);
+if (!Number.isFinite(glowOffset) || !Number.isFinite(laneEps) || !(glowOffset > 0 && glowOffset < laneEps)) glowProblems.push(`depth: GLOW_OFFSET ${glowOffset} is not in (0, LANE_EPS ${laneEps})`);
+if (!/render_order = GLOW_ORDER/.test(glowBuild)) glowProblems.push('order: the glow mesh does not take GLOW_ORDER');
+if (!/nr_atlas_glow_material/.test(glowBuild)) glowProblems.push('build: glow materials are not created from nr_atlas_glow_material');
+if (!/g->materials\[0\] = S\.glow_mat\[p\]\[at->frame_page\[frame\]\]/.test(glowSrc)) glowProblems.push('page: glow_sync does not pick the frame page');
+if (!/blending = T3_ADDITIVE_BLENDING/.test(glowMat)) glowProblems.push('blend: glow material is not additive');
+if (!/m->transparent = true/.test(glowMat)) glowProblems.push('blend: glow material is not transparent (required by WebGPU blend state)');
+if (!/m->depth_write = false/.test(glowMat)) glowProblems.push('depth: glow material writes depth');
+const glowOk = CONTROL ? glowProblems.some((p) => p.startsWith('order: GLOW_ORDER')) : glowProblems.length === 0;
+const glowText = `glow: order ${glowOrder} (actors 0), offset ${glowOffset} (lane eps ${laneEps}), additive ${/T3_ADDITIVE_BLENDING/.test(glowMat) ? 'yes' : 'NO'}, depth write ${/depth_write = false/.test(glowMat) ? 'off' : 'ON'}; ${glowProblems.length} problem(s)${glowProblems.length ? `\n${glowProblems.map((p) => `  ${p}`).join('\n')}` : ''}\n`;
+
+const ok = (CONTROL ? ties.some((t) => t.a.startsWith('haze') && t.b.startsWith('haze')) : ties.length === 0) && ringOk && glowOk;
+const text = `${ok ? 'PASS' : 'FAIL'} ${CONTROL ? 'control: the planted tie, ring faults and glow-order fault are found' : 'no two coplanar same-facing faces overlap; shockwave and glow ordering are sound'}: ${solids.length} boxes and planes, ${all.length} faces, eps ${EPS}; ${ties.length} tie(s)${ties.length ? `\n${ties.map((t) => `  ${t.a} / ${t.b}: ${t.axis}${t.dir > 0 ? '+' : '-'} at ${t.at.map((v) => v.toFixed(3)).join(' / ')}, area ${t.area}`).join('\n')}` : ''}\nnearest overlapping same-facing pair beyond eps: ${nearest === Infinity ? 'none' : nearest.toFixed(4)}\n${ringText}${glowText}`;
 console.log(text.trimEnd());
 writeFileSync(join(OUT, `depth-check${CONTROL ? '-control' : ''}.txt`), text);
-writeFileSync(join(OUT, `depth-check${CONTROL ? '-control' : ''}.json`), `${JSON.stringify({ ok, eps: EPS, faces: all.length, ties, nearest, ring: { fx, decalOrder, decalTop, writerOrder, groundTop, problems: ringProblems } }, null, 2)}\n`);
+writeFileSync(join(OUT, `depth-check${CONTROL ? '-control' : ''}.json`), `${JSON.stringify({ ok, eps: EPS, faces: all.length, ties, nearest, ring: { fx, decalOrder, decalTop, writerOrder, groundTop, problems: ringProblems }, glow: { order: glowOrder, offset: glowOffset, laneEps, problems: glowProblems } }, null, 2)}\n`);
 process.exit(ok ? 0 : 1);

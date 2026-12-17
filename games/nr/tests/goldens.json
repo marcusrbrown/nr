@@ -5,22 +5,22 @@
     "2p-full": {
       "app": "nr",
       "input": "games/nr/tests/input-2p-full.json",
-      "frames": 2164,
-      "checksum": 1196977218,
+      "frames": 1816,
+      "checksum": 3406495392,
       "final": {
-        "nr.ticks": 2164,
-        "nr.input_count": 1025,
+        "nr.ticks": 1816,
+        "nr.input_count": 1286,
         "nr.phase": 3,
         "nr.wave": 4,
         "nr.cleared": 1,
         "nr.game_over": 0,
-        "nr.lives": 4,
+        "nr.lives": 6,
         "nr.players": 2,
         "nr.joins": 0,
         "nr.special_variant": 1,
         "nr.actor_hp": [
+          1,
           12,
-          12,
           0,
           0,
           0,
@@ -29,11 +29,11 @@
           0,
           0,
           0,
-          -1
+          0
         ],
         "nr.actor_state": [
           4,
-          5,
+          23,
           18,
           18,
           18,
@@ -41,10 +41,10 @@
           18,
           18,
           18,
-          18,
-          18
+          0,
+          0
         ],
-        "nr.sim_checksum": 2106371700
+        "nr.sim_checksum": 1815486540
       }
     },
     "waves": {
@@ -141,10 +141,10 @@
       "app": "nr",
       "input": "games/nr/tests/input-join-mid.json",
       "frames": 790,
-      "checksum": 3971475687,
+      "checksum": 4124774612,
       "final": {
         "nr.ticks": 790,
-        "nr.input_count": 328,
+        "nr.input_count": 330,
         "nr.phase": 1,
         "nr.wave": 2,
         "nr.cleared": 0,
@@ -179,17 +179,17 @@
           0,
           0
         ],
-        "nr.sim_checksum": 63844208
+        "nr.sim_checksum": 3790921776
       }
     },
     "upgrade": {
       "app": "nr",
       "input": "games/nr/tests/input-upgrade.json",
       "frames": 989,
-      "checksum": 1355188033,
+      "checksum": 1661103884,
       "final": {
         "nr.ticks": 989,
-        "nr.input_count": 375,
+        "nr.input_count": 367,
         "nr.phase": 1,
         "nr.wave": 3,
         "nr.cleared": 0,
@@ -207,7 +207,7 @@
           2,
           2,
           2,
-          0,
+          16,
           0,
           0
         ],
@@ -215,16 +215,16 @@
           10,
           10,
           0,
-          0,
+          19,
           19,
           1,
           1,
-          1,
           0,
+          1,
           0,
           0
         ],
-        "nr.sim_checksum": 2546568433
+        "nr.sim_checksum": 2441747535
       }
     }
   }

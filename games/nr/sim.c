@@ -39,6 +39,10 @@
 #define HEAVY_KNOCK_SHARE 0.5f /* a heavy is pushed this share of what a special pushes a grunt */
 #define AI_LANE_SPREAD 0.25f /* enemies stand this far apart in lane round their target */
 #define AI_LANE_SETTLE 0.05f
+#define GUARD_PUSH 0.09f     /* a blocked grunt's hit pushes the blade at this speed, decaying to 0 over GUARD_PUSH_TICKS: 0.45 units */
+#define GUARD_PUSH_TICKS 10
+#define GUARD_PUSH_HEAVY 0.2f /* the heavy's hook: 1.2 units */
+#define GUARD_PUSH_HEAVY_TICKS 12
 
 /* ── the state table ───────────────────────────────────────────────────────────────────────────────────────────── */
 
@@ -57,7 +61,12 @@ typedef struct {
   int32_t next;       /* the state a press during recovery chains to, or -1 */
 } state_def;
 
-/* Lengths follow the clips: ticks = frames * ms * 60 / 1000 (hit1 6 x 60 ms = 21.6, hit3 7 x 60 = 25.2, throw 6 x 80 =
+/* The blade's rows are appended after the shared ones: her sword combo (longer in reach and in total than the brawler's, on
+ * the same chain rule), the dash strike (a sweep that hits what its box meets along 13 ticks of movement), Guard (held, no
+ * length) and the guard flinch. Her specials, jump, jump attack, hurt, knockdown and get-up are the shared states. Lengths
+ * follow the clips where the brawler's do; the blade has no clips yet, so they are starting values.
+ *
+ * Lengths follow the clips: ticks = frames * ms * 60 / 1000 (hit1 6 x 60 ms = 21.6, hit3 7 x 60 = 25.2, throw 6 x 80 =
  * 28.8, hurt 4 x 80 = 19.2, knockdown 8 x 90 = 43.2, getup 6 x 90 = 32.4, dash 6 x 70 = 25.2, special_knockback 9 x 70 =
  * 37.8, special_dash 8 x 60 = 28.8; the grunt's attack 5 x 70 = 21, the heavy's 8 x 130 = 62.4). A melee swing tests
  * for 9 ticks and its state is 18 ticks of cooldown past the startup, as in action2d. An enemy's swing is shorter or
@@ -87,12 +96,27 @@ static const state_def DEF[NR_ST_COUNT] = {
   [NR_ST_ATTACK] = { { "attack", 21, 8, 4 }, SHAPE_BOX, 0.2f, 1.2f, 0.4f, 0.0f, 1.9f, 1, false, 0.05f, 6, -1 },
   [NR_ST_HEAVY_ATTACK] = { { "heavy_attack", 62, 24, 6 }, SHAPE_BOX, 0.2f, 1.7f, 0.45f, 0.0f, 2.1f, 3, true, 0.2f, 12, -1 },
   [NR_ST_STAGGER] = { { "stagger", 60, 0, 0 }, SHAPE_NONE, 0, 0, 0, 0, 0, 0, false, 0, 0, -1 },
+  [NR_ST_BLADE_HIT1] = { { "blade_hit1", 26, 5, 9 }, SHAPE_BOX, 0.2f, 1.9f, 0.3f, 0.7f, 1.9f, 1, false, 0.06f, 6, NR_ST_BLADE_HIT2 },
+  [NR_ST_BLADE_HIT2] = { { "blade_hit2", 26, 5, 9 }, SHAPE_BOX, 0.2f, 1.9f, 0.3f, 0.7f, 1.9f, 1, false, 0.06f, 6, NR_ST_BLADE_HIT3 },
+  [NR_ST_BLADE_HIT3] = { { "blade_hit3", 32, 5, 9 }, SHAPE_BOX, 0.2f, 2.2f, 0.35f, 0.7f, 1.9f, 2, true, 0.18f, 12, -1 },
+  [NR_ST_BLADE_DASH] = { { "blade_dash", 28, 3, 13 }, SHAPE_BOX, -0.3f, 1.4f, 0.3f, 0.0f, 1.9f, 1, false, 0.1f, 8, -1 },
+  [NR_ST_GUARD] = { { "guard", 0, 0, 0 }, SHAPE_NONE, 0, 0, 0, 0, 0, 0, false, 0, 0, -1 },
+  [NR_ST_GUARD_FLINCH] = { { "guard_flinch", 14, 0, 0 }, SHAPE_NONE, 0, 0, 0, 0, 0, 0, false, 0, 0, -1 },
 };
 
 const nr_state_info *nr_state_info_of(int32_t state) { return state >= 0 && state < NR_ST_COUNT ? &DEF[state].info : NULL; }
 
 float nr_state_radius(int32_t state) {
   return state >= 0 && state < NR_ST_COUNT && DEF[state].shape == SHAPE_RADIUS ? DEF[state].x1 : 0.0f;
+}
+
+bool nr_state_box(int32_t state, float *x0, float *x1, float *y0, float *y1) {
+  if (state < 0 || state >= NR_ST_COUNT || DEF[state].shape != SHAPE_BOX) return false;
+  *x0 = DEF[state].x0;
+  *x1 = DEF[state].x1;
+  *y0 = DEF[state].y0;
+  *y1 = DEF[state].y1;
+  return true;
 }
 
 /* The enemies' numbers: how fast they walk along the street and across the lanes, how close they stand, how near they
@@ -126,7 +150,7 @@ static void sfx(nr_sim *s, nr_sfx kind) {
 static void sfx_of_event(nr_sim *s, int32_t kind, int32_t actor, int32_t a) {
   switch (kind) {
     case NR_EV_HIT: sfx(s, s->actor[a].kind == NR_KIND_HERO ? NR_SFX_HURT : NR_SFX_HIT); break;
-    case NR_EV_LAND: sfx(s, NR_SFX_HIT); break;
+    case NR_EV_LAND: case NR_EV_BLOCK: sfx(s, NR_SFX_HIT); break;
     case NR_EV_GRAB: case NR_EV_RELEASE: sfx(s, NR_SFX_GRAB); break;
     case NR_EV_ENTER: if (a == NR_ST_SPECIAL_KNOCKBACK || a == NR_ST_SPECIAL_DASH) sfx(s, NR_SFX_SPECIAL); break;
     case NR_EV_JOIN: case NR_EV_BEGIN: case NR_EV_PICK: sfx(s, NR_SFX_CONFIRM); break;
@@ -322,6 +346,28 @@ static void apply_hit(nr_sim *s, int ai, int ti, const state_def *d) {
   t->knock_left = t->knock_total = d->knock_ticks;
 }
 
+/* A blade that is guarding (and one in the guard flinch with the button still down) blocks what hits her from the front. */
+static bool guarding(const nr_actor *t) {
+  return is_hero(t) && t->hero == NR_HERO_BLADE && (t->state == NR_ST_GUARD || (t->state == NR_ST_GUARD_FLINCH && t->guard_held));
+}
+
+/* The attacker is on `t`'s facing side; one at exactly its x counts as in front. */
+static bool frontal(const nr_actor *a, const nr_actor *t) { return (a->x - t->x) * (float)t->facing >= 0.0f; }
+
+/* A frontal hit on a guarding blade: no hp, no turn, no invulnerability; she is pushed away from the attacker (along
+ * her back when it stands at her x), further by the heavy's hook, into the guard flinch. */
+static void block_hit(nr_sim *s, int ai, int ti, const state_def *d) {
+  nr_actor *a = &s->actor[ai], *t = &s->actor[ti];
+  bool heavy = a->state == NR_ST_HEAVY_ATTACK;
+  float dir = a->x != t->x ? (t->x > a->x ? 1.0f : -1.0f) : -(float)t->facing;
+  a->hit_mask |= 1 << ti;
+  log_event(s, NR_EV_BLOCK, ai, ti, d->damage);
+  enter(s, ti, NR_ST_GUARD_FLINCH);
+  t->knock_x = dir * (heavy ? GUARD_PUSH_HEAVY : GUARD_PUSH);
+  t->knock_z = 0.0f;
+  t->knock_left = t->knock_total = heavy ? GUARD_PUSH_HEAVY_TICKS : GUARD_PUSH_TICKS;
+}
+
 static void resolve_hits(nr_sim *s) {
   for (int ai = 0; ai < s->actor_count; ai++) {
     nr_actor *a = &s->actor[ai];
@@ -340,6 +386,10 @@ static void resolve_hits(nr_sim *s) {
       if (t->invuln > 0) {
         a->hit_mask |= 1 << ti;
         log_event(s, NR_EV_SKIP_INVULN, ai, ti, 0);
+        continue;
+      }
+      if (guarding(t) && frontal(a, t)) {
+        block_hit(s, ai, ti, d);
         continue;
       }
       apply_hit(s, ai, ti, d);
@@ -391,6 +441,7 @@ static void land(nr_sim *s, int i) {
 /* A hero in a state that takes input: move, and start what was pressed. */
 static void hero_free(nr_sim *s, int i, const nr_input *in) {
   nr_actor *a = &s->actor[i];
+  bool blade = a->hero == NR_HERO_BLADE;
   if (in->mx > 0.0f) a->facing = 1;
   else if (in->mx < 0.0f) a->facing = -1;
   if (in->special) {
@@ -398,7 +449,8 @@ static void hero_free(nr_sim *s, int i, const nr_input *in) {
     enter(s, i, a->variant ? NR_ST_SPECIAL_DASH : NR_ST_SPECIAL_KNOCKBACK);
     return;
   }
-  if (in->grab) { enter(s, i, NR_ST_GRAB); return; }
+  /* the grab button grabs for the brawler and holds Guard for the blade */
+  if (blade ? a->guard_held : in->grab) { enter(s, i, blade ? NR_ST_GUARD : NR_ST_GRAB); return; }
   if (in->jump) {
     float speed = a->state == NR_ST_RUN ? RUN_SPEED : WALK_SPEED;
     enter(s, i, NR_ST_JUMP);
@@ -406,8 +458,8 @@ static void hero_free(nr_sim *s, int i, const nr_input *in) {
     a->vy = JUMP_VY;
     return;
   }
-  if (in->attack) { enter(s, i, NR_ST_HIT1); return; }
-  if (in->dash) { enter(s, i, NR_ST_DASH); return; }
+  if (in->attack) { enter(s, i, blade ? NR_ST_BLADE_HIT1 : NR_ST_HIT1); return; }
+  if (in->dash) { enter(s, i, blade ? NR_ST_BLADE_DASH : NR_ST_DASH); return; }
   if (in->tap != 0) {
     if (in->tap == a->last_tap_dir && s->ticks - a->last_tap_tick <= RUN_WINDOW) a->run_dir = in->tap;
     a->last_tap_dir = in->tap;
@@ -435,6 +487,7 @@ static void end_state(nr_sim *s, int i) {
       enter(s, i, a->hp <= 0 ? NR_ST_DEAD : NR_ST_GETUP);
       if (a->state == NR_ST_DEAD && is_hero(a)) hero_died(s, i);
       break;
+    case NR_ST_GUARD_FLINCH: enter(s, i, a->guard_held ? NR_ST_GUARD : NR_ST_IDLE); break;
     default: enter(s, i, NR_ST_IDLE); break;
   }
 }
@@ -457,7 +510,7 @@ static void stand_at_edge(nr_sim *s, int i) {
   static const float LANE[NR_PLAYERS] = { 0.6f, -0.6f };
   nr_actor *a = &s->actor[i];
   const arena *ar = s->arena;
-  float lane = LANE[i], x = clampf(s->cam_x - nr_sim_view_half(s, lane) + RESPAWN_MARGIN, ar->x_min, ar->x_max);
+  float lane = LANE[i], x = clampf(s->cam_x - nr_sim_view_half(s, lane, nr_sim_allowance(s, i)) + RESPAWN_MARGIN, ar->x_min, ar->x_max);
   while (arena_blocked(ar, x, lane) && x < ar->x_max) x += 0.5f;
   a->x = x;
   a->lane = lane;
@@ -543,7 +596,7 @@ static void update_actor(nr_sim *s, int i, const nr_input *in) {
         enemy_ai(s, i);
       }
       break;
-    case NR_ST_HIT1: case NR_ST_HIT2: case NR_ST_HIT3:
+    case NR_ST_HIT1: case NR_ST_HIT2: case NR_ST_HIT3: case NR_ST_BLADE_HIT1: case NR_ST_BLADE_HIT2: case NR_ST_BLADE_HIT3:
       if (in && in->attack && d->next >= 0 && a->tick >= d->info.startup + d->info.active) enter(s, i, d->next);
       break;
     case NR_ST_JUMP:
@@ -582,6 +635,17 @@ static void update_actor(nr_sim *s, int i, const nr_input *in) {
     case NR_ST_SPECIAL_DASH:
       if (a->tick >= d->info.startup && a->tick < d->info.startup + d->info.active) move_actor(s, i, (float)a->facing * SPECIAL_DASH_SPEED, 0.0f);
       break;
+    case NR_ST_BLADE_DASH:
+      if (a->tick >= d->info.startup && a->tick < d->info.startup + d->info.active) move_actor(s, i, (float)a->facing * DASH_SPEED, 0.0f);
+      break;
+    case NR_ST_GUARD:
+      /* held: she cannot move, attack, jump or dash; move input turns her in place; letting go of the button ends it */
+      if (in) {
+        if (in->mx > 0.0f) a->facing = 1;
+        else if (in->mx < 0.0f) a->facing = -1;
+      }
+      if (!a->guard_held) enter(s, i, NR_ST_IDLE);
+      break;
     case NR_ST_THROWN:
       if (a->tick >= 1) {
         a->y += a->vy;
@@ -610,9 +674,14 @@ static void update_actor(nr_sim *s, int i, const nr_input *in) {
 
 /* ── leash and camera ──────────────────────────────────────────────────────────────────────────────────────────── */
 
-float nr_sim_view_half(const nr_sim *s, float lane) {
+float nr_sim_view_half(const nr_sim *s, float lane, float allowance) {
   float depth = s->view.distance - lane * s->view.cos_pitch;
-  return s->view.half_width * depth / s->view.distance - s->view.allowance;
+  return s->view.half_width * depth / s->view.distance - allowance;
+}
+
+float nr_sim_allowance(const nr_sim *s, int i) {
+  const nr_actor *a = &s->actor[i];
+  return is_hero(a) && a->hero == NR_HERO_BLADE ? s->view.blade_allowance : s->view.allowance;
 }
 
 /* A hero the camera follows: present, its pad plugged in, alive. */
@@ -627,7 +696,7 @@ static void step_camera(nr_sim *s) {
   int n = 0;
   for (int i = 0; i < NR_PLAYERS; i++) {
     if (!follows(&s->actor[i])) continue;
-    float h = nr_sim_view_half(s, s->actor[i].lane);
+    float h = nr_sim_view_half(s, s->actor[i].lane, nr_sim_allowance(s, i));
     if (s->actor[i].x - h > lo) lo = s->actor[i].x - h;
     if (s->actor[i].x + h < hi) hi = s->actor[i].x + h;
     mid += s->actor[i].x;
@@ -650,7 +719,7 @@ static uint32_t checksum_of(const nr_sim *s, uint32_t h) {
     float f[8] = { a->x, a->lane, a->y, a->vy, a->vx, a->knock_x, a->knock_z, 0.0f };
     int32_t n[28] = { a->knock_left, a->knock_total, a->facing, a->state, a->tick, a->hp, a->invuln, a->team, a->hit_mask, a->holding,
                       a->held_by, a->grabbable, a->present, a->variant, a->last_tap_dir, a->last_tap_tick, a->run_dir, a->kind, a->target, a->away,
-                      a->respawn, a->ai_wait, a->flinch_wait, a->detour, 0, 0, 0, 0 };
+                      a->respawn, a->ai_wait, a->flinch_wait, a->detour, a->hero, a->guard_held, 0, 0 };
     h = fold(h, f, sizeof f);
     h = fold(h, n, sizeof n);
   }
@@ -662,8 +731,9 @@ static uint32_t checksum_of(const nr_sim *s, uint32_t h) {
   h = fold(h, s->rng.s, sizeof s->rng.s);
   h = fold(h, sc, sizeof sc);
   if (!s->auto_presence) {
-    /* a run with a title also has its phase, the pick and the joins; a run without one keeps the fields it always had */
-    int32_t ex[8] = { s->phase, s->phase_since, s->special_variant, s->pick_player, s->upgrade_done, s->joins, s->ignored_starts, s->return_title };
+    /* a run with a title also has its phase, the pick, the joins and the hero selection; a run without one keeps the fields it always had */
+    int32_t ex[16] = { s->phase, s->phase_since, s->special_variant, s->pick_player, s->upgrade_done, s->joins, s->ignored_starts, s->return_title,
+                       s->selecting[0], s->selecting[1], s->cursor[0], s->cursor[1], s->hero_lock, s->refused_confirms, 0, 0 };
     h = fold(h, ex, sizeof ex);
   }
   return h;
@@ -757,6 +827,11 @@ int nr_sim_enemies_alive(const nr_sim *s) {
   return n;
 }
 
+void nr_sim_set_hero(nr_sim *s, int player, int32_t hero) {
+  s->actor[player].hero = hero;
+  s->hero_lock |= 1 << hero;
+}
+
 void nr_sim_set_strikes(nr_sim *s, int actor, const nr_strike *strikes, int count) {
   nr_actor *a = &s->actor[actor];
   a->strike_count = count > NR_MAX_STRIKES ? NR_MAX_STRIKES : count;
@@ -777,6 +852,7 @@ static void set_away(nr_sim *s, int p, bool away) {
 void nr_sim_enter_phase(nr_sim *s, int32_t phase) {
   s->phase = phase;
   s->phase_since = s->ticks;
+  if (phase == NR_PH_CLEAR || phase == NR_PH_GAMEOVER) memset(s->selecting, 0, sizeof s->selecting);
   if (!s->auto_presence) log_event(s, NR_EV_PHASE, -1, phase, 0); /* a run without a title keeps the event log it always had */
 }
 
@@ -798,11 +874,11 @@ void nr_sim_run_cleared(nr_sim *s) {
   if (!s->auto_presence) nr_sim_enter_phase(s, NR_PH_CLEAR);
 }
 
-/* A player that is not present joins: at the title it stands on the street where it began, later at the camera's left edge. */
-static void join_player(nr_sim *s, int p) {
+static void join_player(nr_sim *s, int p, int32_t hero) {
   nr_actor *a = &s->actor[p];
   a->present = 1;
   a->away = 0;
+  a->hero = hero;
   if (s->phase != NR_PH_TITLE) {
     stand_at_edge(s, p);
     s->joins++;
@@ -812,45 +888,92 @@ static void join_player(nr_sim *s, int p) {
   log_event(s, NR_EV_JOIN, p, s->lives, s->phase);
 }
 
-/* Start presses in the fight and the upgrade pause: a player that is not present joins, one that is does nothing. */
-static void start_presses(nr_sim *s, const nr_input input[NR_PLAYERS]) {
+/* The first hero no player holds: where a selection starts and where a refused confirm leaves the cursor. */
+static int32_t first_free_hero(const nr_sim *s) {
+  for (int32_t h = 0; h < NR_HERO_COUNT; h++)
+    if (!(s->hero_lock & (1 << h))) return h;
+  return NR_HERO_BRAWLER;
+}
+
+/* The player holding hero `h`, or -1. */
+static int hero_holder(const nr_sim *s, int32_t h) {
+  for (int p = 0; p < NR_PLAYERS; p++)
+    if (s->actor[p].present && s->actor[p].hero == h) return p;
+  return -1;
+}
+
+/* Hero selection, at the title, in the fight and in the upgrade pause. A start press from a pad that is not in opens its
+ * selection; a tap moves the cursor and attack confirms, both only for a player that was selecting before this tick; a
+ * player whose pad disconnected while selecting is dropped. Confirms go in port order: the lower port gets a hero two
+ * players confirm on one tick. A start press from a player that is present is counted as ignored outside the title (at the
+ * title it begins the fight, which title_step decides). Returns the mask of players that were joined by a confirm. */
+static uint32_t select_step(nr_sim *s, const nr_input input[NR_PLAYERS], bool title) {
+  bool was[NR_PLAYERS];
+  uint32_t joined = 0;
+  for (int p = 0; p < NR_PLAYERS; p++) {
+    was[p] = s->selecting[p] != 0;
+    if (was[p] && !input[p].connected) {
+      s->selecting[p] = 0;
+      was[p] = false;
+      log_event(s, NR_EV_DROPPED, p, s->phase, 0);
+    }
+  }
   for (int p = 0; p < NR_PLAYERS; p++) {
     if (!input[p].start) continue;
     if (s->actor[p].present) {
-      s->ignored_starts++;
-      log_event(s, NR_EV_START_IGNORED, p, 0, 0);
-    } else {
-      join_player(s, p);
+      if (!title) {
+        s->ignored_starts++;
+        log_event(s, NR_EV_START_IGNORED, p, 0, 0);
+      }
+    } else if (!s->selecting[p]) {
+      s->selecting[p] = 1;
+      s->cursor[p] = first_free_hero(s);
+      log_event(s, NR_EV_SELECT, p, s->cursor[p], s->phase);
     }
   }
+  for (int p = 0; p < NR_PLAYERS; p++)
+    if (was[p] && input[p].tap != 0) s->cursor[p] = input[p].tap > 0 ? NR_HERO_BLADE : NR_HERO_BRAWLER;
+  for (int p = 0; p < NR_PLAYERS; p++) {
+    if (!was[p] || !input[p].attack) continue;
+    int32_t hero = s->cursor[p];
+    if (s->hero_lock & (1 << hero)) {
+      s->refused_confirms++;
+      log_event(s, NR_EV_REFUSED, p, hero, hero_holder(s, hero));
+      s->cursor[p] = first_free_hero(s);
+      continue;
+    }
+    s->hero_lock |= 1 << hero;
+    s->selecting[p] = 0;
+    log_event(s, NR_EV_LOCK, p, hero, 0);
+    join_player(s, p, hero);
+    joined |= 1u << p;
+  }
+  return joined;
 }
 
-/* The title: a start press from a player that has not joined joins it; one from a player that had already joined, on an
- * earlier tick, begins the fight with the players that are in. */
+/* The title: selection as in the fight; a start press from a player that was already in, on an earlier tick, begins the
+ * fight with the players that are in. A player that is still selecting does not begin it and goes on selecting. */
 static void title_step(nr_sim *s, const nr_input input[NR_PLAYERS]) {
   bool was_in[NR_PLAYERS], begin = false;
   for (int p = 0; p < NR_PLAYERS; p++) {
     was_in[p] = s->actor[p].present != 0;
     if (s->actor[p].present) s->actor[p].tick++;
   }
-  for (int p = 0; p < NR_PLAYERS; p++) {
-    if (!input[p].start) continue;
-    if (was_in[p]) begin = true;
-    else join_player(s, p);
-  }
+  select_step(s, input, true);
+  for (int p = 0; p < NR_PLAYERS; p++)
+    if (input[p].start && was_in[p]) begin = true;
   if (begin && s->players > 0) {
     log_event(s, NR_EV_BEGIN, -1, s->players, s->lives);
     nr_sim_enter_phase(s, NR_PH_FIGHT);
   }
 }
 
-/* The upgrade pause: joins, then the first pick after the grace period; the lower port wins a tick two players pick on. */
 static void upgrade_step(nr_sim *s, const nr_input input[NR_PLAYERS]) {
-  start_presses(s, input);
+  uint32_t joined = select_step(s, input, false);
   if (s->ticks - s->phase_since < NR_UPGRADE_GRACE) return;
   for (int p = 0; p < NR_PLAYERS; p++) {
     const nr_actor *a = &s->actor[p];
-    if (!a->present || a->away || input[p].tap == 0) continue;
+    if (!a->present || a->away || (joined & (1u << p)) || input[p].tap == 0) continue;
     s->special_variant = input[p].tap > 0 ? 1 : 0;
     s->upgrade_done = 1;
     s->pick_player = p;
@@ -884,9 +1007,13 @@ void nr_sim_step(nr_sim *s, const nr_input input[NR_PLAYERS]) {
     return;
   }
   if (s->phase == NR_PH_CLEAR) {
-    /* the last wave ended: nothing moves; a back press asks the host for a new run */
-    for (int p = 0; p < NR_PLAYERS; p++)
+    /* the last wave ended: nothing moves; a back press asks the host for a new run and a start press is refused */
+    for (int p = 0; p < NR_PLAYERS; p++) {
       if (input[p].back) s->return_title = 1;
+      if (!input[p].start) continue;
+      s->start_refused++;
+      log_event(s, NR_EV_START_REFUSED, p, 0, 0);
+    }
     s->checksum = checksum_of(s, s->checksum);
     return;
   }
@@ -919,13 +1046,16 @@ void nr_sim_step(nr_sim *s, const nr_input input[NR_PLAYERS]) {
     s->checksum = checksum_of(s, s->checksum);
     return;
   }
-  if (!s->auto_presence) start_presses(s, input);
-  nr_input idle_input = { .connected = false };
+  uint32_t joined = s->auto_presence ? 0 : select_step(s, input, false);
+  nr_input idle_input = { .connected = false }, fresh_input = { .connected = true };
   const nr_input *eff[NR_PLAYERS];
   for (int p = 0; p < NR_PLAYERS; p++) {
     if (s->actor[p].present && (!s->auto_presence || s->ticks >= NR_PRESENCE_TICKS)) set_away(s, p, p != 0 && !input[p].connected);
-    eff[p] = s->actor[p].away ? &idle_input : &input[p];
+    /* a player that confirmed this tick stands up with nothing pressed */
+    eff[p] = s->actor[p].away ? &idle_input : (joined & (1u << p)) ? &fresh_input : &input[p];
   }
+  /* the blade's Guard is held by the button: the tick's updates and hits read it from here */
+  for (int p = 0; p < NR_PLAYERS; p++) s->actor[p].guard_held = s->actor[p].hero == NR_HERO_BLADE && eff[p]->grab_held ? 1 : 0;
   float before[NR_SIM_MAX_ACTORS];
   for (int i = 0; i < s->actor_count; i++) {
     nr_actor *a = &s->actor[i];
@@ -944,7 +1074,7 @@ void nr_sim_step(nr_sim *s, const nr_input input[NR_PLAYERS]) {
   for (int i = 0; i < s->actor_count; i++) {
     nr_actor *a = &s->actor[i];
     if (!a->present || a->kind == NR_KIND_DUMMY || a->state == NR_ST_DEAD || (s->passive && !is_hero(a))) continue;
-    float h = nr_sim_view_half(s, a->lane), x = clampf(a->x, s->cam_x - h, s->cam_x + h);
+    float h = nr_sim_view_half(s, a->lane, nr_sim_allowance(s, i)), x = clampf(a->x, s->cam_x - h, s->cam_x + h);
     if (arena_blocked(s->arena, x, a->lane)) a->x = before[i];
     else a->x = x;
   }

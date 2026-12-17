@@ -139,6 +139,17 @@ test('vertical control: green > 0.5 on top-facing texels, < 0.5 on bottom-facing
   assert.ok(px(n, mr.xs[0], mr.y)[0] < 100 && px(n, mr.xs[mr.xs.length - 1], mr.y)[0] > 155, 'red follows screen right');
 });
 
+test('no glow role is requested: no glow pass, sheet, hash or manifest field is written', () => {
+  const { manifest, atlas, dir } = pipeline('no-glow', recipe('placeholder'));
+  assert.equal(existsSync(join(dir, 'raw/glow')), false);
+  assert.deepEqual(readdirSync(atlas).sort(), ['placeholder-n.png', 'placeholder.json', 'placeholder.png']);
+  assert.ok(manifest.pages.every((p) => !('glow' in p)));
+  assert.ok(manifest.inputs.every((i) => Object.keys(i).sort().join() === 'albedoSha256,index,normalSha256'));
+  const done = JSON.parse(readFileSync(join(dir, 'raw/done.json'), 'utf8'));
+  assert.ok(done.frames.every((f) => !('glowSha256' in f)));
+  assert.ok(validateRecipe({ ...recipe('placeholder'), render: { seed: 1, samples: 1, glow: 'yes' } }).length > 0, 'render.glow is a boolean');
+});
+
 test('a frame with zero visible pixels is marked empty, not an error', () => {
   const r = recipe('placeholder');
   r.slots[0].hideFrames = [2];

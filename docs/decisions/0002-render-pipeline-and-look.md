@@ -53,7 +53,7 @@ Measured cost, Cycles CPU, 1 sample: the 4-frame placeholder (192x256 supersampl
 - Sprite render camera: fixed orthographic camera at 20 degrees elevation, azimuth 0 (placeholder recipe); the game's belt camera is a fixed-angle perspective camera. The elevation, the ortho height that makes a hero 128 px tall, and the plane tilt are tuned in Unit 2 against the 128 px target and in Unit 4 against the occlusion captures.
 - Density: 640x360 virtual resolution through `pixel_scale 3` on a 1920x1080 logical frame, hero about 128 px tall. Unit 2 checks that the 3D window renderer honours `pixel_scale` and each cart host's output size; if it does not, a 640x360 render target blitted up replaces it.
 - Lighting: four point lights always present (three arena neons and one flash slot, intensity 0 when idle), so one program state (`l0400`) covers the game; Unit 2 surveys it.
-- Atlas budget, frame counts per clip and the per-enemy allowance: set in Unit 3 from the measured hero set (below).
+- Atlas page size and per-enemy frame counts: see [Atlas memory](#atlas-memory).
 
 ### Measured in Unit 2 (current values, open to tuning)
 
@@ -71,9 +71,19 @@ Measured cost, Cycles CPU, 1 sample: the 4-frame placeholder (192x256 supersampl
 - Camera follow (`step_camera` in `games/nr/main.c`, deterministic): it follows the midpoint of the players' x. A player's frame half width at its lane is the frame's half width scaled by the lane's distance from the camera, less the actor's half width: 4.97 (lane -1.6), 4.55 (lane 0), 4.07 (lane 1.8) units. Each tick the players move, each is held inside the frame the camera has, then the camera moves to the midpoint within the range the trailing player (it cannot leave the frame on the left), the leader (on the right) and the furthest scroll allow, at most 0.3 units a tick. The trailing player at the left edge therefore holds the belt, and the leader stops at the soft wall, the right edge of that frame: 9.1 units ahead of the trailing player at lanes 0.6 and -0.6, a little under one screen width (10 units) because the actors' silhouettes stay in frame. The camera never moves back (`cam_left`) and its x range is 0 to 20; actors stand at x -4 to 24. Measured on `input-scroll.json` (`docs/evidence/combat-slice/unit4/scroll-check.txt`): at tick 230 the trailing player is at the left edge, the leader at the soft wall and the camera has not moved since tick 142; two players at one x leave the camera on them with no movement over 60 idle ticks; the camera ends at 20 with both players at x 24.
 - Parallax: the camera is a perspective camera, so a layer farther from it shifts less on screen for the same camera move. Camera 4.44 units: the play lane pillar's band shifts 879 screen px, the near shop sign 780 (x0.887), the far tower sign 695 (x0.791); the belt camera predicts 0.885 and 0.787. An actor's world shift for the same move is 4.44 x 64 x 3 = 852 px at the centre lane.
 - Lights (`assets/arena/lights.json`, `arena_lights_at`): the ambient fill 0x7482a8 and four point lights, distance 14, decay 2: neons magenta 0xff2bd6, cyan 0x20e8ff and amber 0xffa020 at intensity 28 and a white flash slot at 0. A neon's position is 0.8 x the camera x plus a base (x 2.5, 4.0, 5.5; y 2.4; z 2.4) plus a sine sweep per axis from `cw_sincos` (x amplitudes 4.5, 5.5, 3.5 over 120, 240 and 360 ticks; y and z 0.3 and 0.4), so the lights stay near the screen as the camera scrolls and still sweep the whole street: over the scroll script their x spans -0.7 to 24.8. Intensity flickers by up to 12 to 22 percent (smoothly) and drops to 30 to 50 percent for 2 to 4 ticks every 197, 251 and 313 ticks. `cw.three.missing` is 0 on native WebGPU, cart WebGPU and the GL state runs with the lights over the whole belt.
-- Programs: the street block adds `standard+instbig+l0400` (boxes that share a geometry and material draw instanced), so four `l0400` rows cover the game; `games/nr/tests/programs-controls.mjs` shows each removal gives `cw.three.missing == 1` naming exactly that state.
+- Programs: four `l0400` rows cover the lit surfaces and actors. The blade adds one unlit row for its glow. `games/nr/tests/programs-controls.mjs` removes each row in turn and requires `cw.three.missing == 1` with that row's name.
 
-### Atlas budget (Unit 3)
+### Atlas memory
+
+The 64 MiB atlas budget is retired. The cart starts with 128 MiB of linear memory and can grow to 1024 MiB.
+Record memory use in a full game, without a separate pass threshold.
+
+The four characters use **152.17 MiB** of decoded RGBA, including both player colours. Player 2 shares the normal and glow sheets.
+At tick 2000 of the two-hero run, GL allocated 185.88 MiB and WebGPU allocated 186.63 MiB.
+Pages with nonzero data covered 135.01 MiB and 135.42 MiB respectively. These are lower bounds on memory touched, not peak usage.
+See [blade measurements](../evidence/blade-fighter/README.md#memory).
+
+#### Brawler and enemy frame counts
 
 Measured on the full hero set: 14 clips, 96 frames, 160x160 cells, one 1920x1280 page per sheet. Per-clip frame counts,
 render times and sheet sizes are in `docs/evidence/combat-slice/README.md`; the checks are `games/nr/tests/clips-check.mjs`
@@ -82,10 +92,7 @@ and `tools/render/tests/hero-profile.mjs`.
 - Cost of a frame: 160 x 160 x 4 bytes = 100 KiB of decoded RGBA per sheet, 200 KiB for the colour and normal pair.
   `anim.c` keeps one decoded copy of each sheet (`t3_texture.pixels`) and decodes one sheet at a time, so memory is the
   sum of the sheets' decoded sizes plus the largest sheet during a load.
-- Budget: all colour and normal sheets of the three characters total at most **64 MiB** decoded, each character on one
-  page of at most 2048 x 2048 (144 cells), against the 128 MiB wasm. The engine's `mem_total` is 8.3 MB
-  (`docs/evidence/shipping-path-spike/README.md`), so the budget plus the load peak leaves the rest of the wasm to the
-  engine, three.c geometry and audio.
+- Each page fits within 2048x2048. The brawler, grunt and heavy use one page each. The blade uses two.
 - Allowance: the hero is planned at 106 frames (96 rendered plus 5 for the hand-keyed `jumpkick` and 5 for `grab`); the
   grunt is allowed 25 % of that (27 frames, 5 clips) and the heavy 35 % (38 frames, 5 clips).
 
@@ -96,16 +103,7 @@ and `tools/render/tests/hero-profile.mjs`.
 | heavy | 38 | 1920x640 | 9.38 |
 | total, planned | 171 | | 37.50 |
 
-Re-verified in Unit 6 with the three atlases installed (`games/nr/tests/enemies-check.mjs`, `docs/evidence/combat-slice/unit6/`):
-the grunt is 27 frames of 160x160 on a 1920x480 page (7.03 MiB), the heavy 27 frames of 224x224 on a 2016x672 page
-(10.34 MiB; its hook reaches 190 texels from the cell's left edge, which the 160 cell cannot hold), the hero 96 frames
-(18.75 MiB). The total is **36.12 MiB** decoded (38.46 MiB with the hero's planned 106 frames) against 64 MiB; the load
-peak, one more sheet decoding, is 49.01 MiB. The heavy's cell is 1.96 times the hero's area, so its allowance is by
-frames (27 of 38) and its page is the larger of the two enemies'.
-
-The planned total leaves 26.5 MiB of the budget unused; with the largest sheet (10.5 MiB) held during a load the peak is
-48.0 MiB. A character past its frame cap or past 144 frames has frames cut, or moves to a second page (the packer places
-it there and records the page; the loader reads one page per character today). The frame counts below needed no cut.
+The installed grunt has 27 frames on a 1920x480 page. The heavy has 27 frames on a 2016x672 page. Its 224x224 cells fit the hook.
 
 - Frame counts per clip are the profile's `proposal` values: idle 8, walk 8, run 8, hit1 6, hit2 6, hit3 7, jump 6,
   throw 6, hurt 4, knockdown 8, getup 6, dash 6, special_knockback 9, special_dash 8. Every clip has at least 4 frames.
@@ -132,16 +130,14 @@ artifacts). Measured on one machine: Apple M1 Pro, macOS 15.7.9, romdev 0.150.2.
   window is 1920x1080 logical with `pixel_scale 3`, a 640x360 scene upscaled by the engine with nearest filtering; the hero's
   idle figure is 128 px. Unchanged since Units 2 and 4.
 - Lighting: ambient 0x7482a8 and four point lights (three neons at intensity 28 and a flash slot at 0), distance 14, decay 2, so
-  one program state, `l0400`, covers the game; the four `l0400` rows of `games/nr/programs/nr.txt` are all it draws. three.c covers a
+  four `l0400` rows cover the lit draws. The blade glow and strike arc use `basic+map+trans+nearest+atest`. three.c covers a
   frame with fewer lights than a row's with that row; a fifth light has no row and is a missing state (the gate's light-count
   control). A host that draws a program state without a row fails the gate on `cw.three.missing`.
-- Camera follow: the leash's silhouette allowance is 1.2 units (the hero's widest frame, 1.188), the soft wall 7.6 units ahead of the trailing player (Round 2, finding 4).
+- Camera follow: the silhouette allowance is 1.2 units for the brawler and 2.0 for the blade. See [Camera clamp allowance](#camera-clamp-allowance-finding-4).
 - Depth: two planes of the arena at one depth with overlapping extents are ordered by the host's tie-break, which differed between
   romdev GL and native (8,037 pixels at the top of the frame); planes that overlap stand at distinct depths (`gen-arena.mjs`,
   the second haze band 0.02 behind the first).
-- Atlas: 14 hero clips (96 frames), the grunt (27) and the heavy (27), 36.12 MiB decoded against the 64 MiB budget; with player 2's colour sheet (`hero-p2.png`, 9.38 MiB, Round 2) 45.49 MiB. Measured in cart runs at the end of the full game: 52.6 MiB (GL) and 53.1 MiB (WebGPU) of the 128 MiB wasm touched, under the 64 MiB the atlases alone are allowed. Measured in
-  cart runs, everything the game touches in the 128 MiB wasm is 46.0 MiB (GL) to 46.5 MiB (WebGPU) at the end of the full game,
-  so the budget holds with the whole heap counted. `jumpkick` and `grab` remain gaps for the owner's hand-keyed clips.
+- The brawler, grunt, heavy and brawler's second colour sheet use 45.49 MiB decoded. See [Atlas memory](#atlas-memory) for the full set.
 - Image tolerance across hosts: 0.0005 of the pixels differing by more than 16 levels, the floor, calibrated on the lit scene by
   the spike's method (good maximum 0 on all four cart-host pairs; smallest bad 0.0025, a frame one early; the bound is at most
   half of that). The hosts' frames were pixel-identical on this machine, so the number is the floor, not a measured spread.
@@ -173,7 +169,7 @@ tick 700 of the pause (667 to 718), and every screen capture asserts its phase (
 picture is kept, with a control that feeds the assertions the wrong ticks. `combat-radius-special.png` read as a directed push: the clip was three
 Spell_Simple actions (one arm pointing forward) and the scene had the enemies on one side. `special_knockback` in `hero.json` is now
 `NinjaJump_Land` frames 2 to 24 (UAL2: the landing crouch with a hand to the ground, which reads as an area attack from the side), the hero
-profile re-pinned and the hero and `hero-p2` atlases re-rendered and installed (96 frames, same cell, pivots and reach; 45.49 MiB budget unchanged);
+profile re-pinned and the hero and `hero-p2` atlases re-rendered and installed (96 frames, same cell, pivots and reach; 45.49 MiB decoded including enemies);
 `nr_look` has two more grunts behind the hero outside the dash's lane, so the special reaches enemies on every side. The simulation does not read
 the clip: the goldens are unchanged. The clip-audit's special_knockback row records the replaced owner pick.
 
@@ -220,12 +216,11 @@ The frames, clips, pivots, alpha and normal sheet of the two renders are identic
 manifests, the normal sheet's pixel hash and every texel: the only differences are the accent colour pair). The game therefore keeps one
 hero atlas for geometry and normals and loads only the second colour sheet (`nr_atlas_variant` in `anim.c`: a material of its own over
 the hero's geometry and normal texture, its draws are a second batch of the same `l0400` program state, so the program table is unchanged). Player 2 (actor 1) draws with it.
-Cost: one more decoded colour sheet, 9.38 MiB (the normal sheet is shared), 45.49 MiB for the three atlases and the variant against
-64 MiB. Presentation only: no simulation field, checksum or golden changes.
+The brawler's second colour sheet adds 9.38 MiB. It shares the normal sheet. The variant affects presentation only.
 
 ### Camera clamp allowance (finding 4)
 
-The leash holds a player inside the frame less an allowance (`CAMERA_ALLOWANCE` in `main.c`, `nr_view.allowance`). It was a fixed 0.45
+The leash holds a player inside the frame less an allowance (1.2 units for the brawler and enemies, 2.0 for the blade). It was a fixed 0.45
 units, which a hero's attack reach exceeds (the dash special's frame reaches 1.19). It is now sized from the atlases: the widest a frame of any clip reaches from its pivot along x, both
 facings (a plane facing left is the frame mirrored about the pivot, so the extents swap and the maximum is the same). Measured
 by `games/nr/tests/reach-check.mjs` (`docs/evidence/combat-slice/round2/reach-check.txt`):
@@ -233,10 +228,11 @@ by `games/nr/tests/reach-check.mjs` (`docs/evidence/combat-slice/round2/reach-ch
 | Character | Widest reach (units) | Where |
 | --- | ---: | --- |
 | hero | 1.188 | special_dash, frame 2, to the front |
+| blade | 1.984 | special_dash, frame 2, to the front |
 | grunt | 1.000 | getup, frame 0 |
 | heavy | 1.688 | attack, frame 2, the hook |
 
-The allowance is **1.2**, the hero's 1.188 rounded up (the check requires it to hold the widest hero frame and to be at most 0.05
+The brawler allowance is **1.2**, the hero's 1.188 rounded up (the check requires it to hold the widest hero frame and to be at most 0.05
 over it). A hero's idle, walk and run reach 0.42, 0.56 and 0.95, so the hero at the edge is whole in the frame. FOV (18 degrees) and
 pitch (20 degrees) are unchanged. The leash at the centre lane is 3.80 units either side of the camera (it was 4.55); the leader's soft
 wall is 7.60 units ahead of the trailing player at lanes 0.6 and -0.6 (it was 9.1) of a 10 unit screen. The enemies' clamp uses the same allowance. A grunt's widest frame (1.00) is inside it; the heavy's hook (1.69, the

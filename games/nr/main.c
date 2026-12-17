@@ -10,18 +10,27 @@
  *
  * Simulation. sim.c owns the actors (two heroes, then the grunts and heavies the waves spawn, or the test dummies),
  * their states, hits, lives, the leash and the camera; waves.c the spawn schedule. This file feeds the simulation each
- * player's input, maps every actor's state to its character's clip and frame, and draws: the hero, the grunt and the
- * heavy each have an atlas and a material (player 2's hero a second colour sheet over the same frames and normals, so the
- * two players wear the HUD's magenta and cyan), and an actor shows the plane of its own. An actor faces left on a mirrored
- * plane (anim.h: nr_atlas_geometry): the plane's tangent frame mirrors with the picture, so the normal map still lights
- * the side that faces the light.
+ * player's input, maps every actor's state to its character's clip and frame, and draws: the brawler, the blade, the grunt
+ * and the heavy each have an atlas (a hero's state table is VIS_HERO or VIS_BLADE, by the hero the player holds: char_of),
+ * and an actor shows the plane of its own. Each hero has a second colour sheet per page over the same frames and normals,
+ * so the two players wear the HUD's magenta and cyan whichever hero they hold (player 2 draws with the variant). The blade's
+ * atlas has two pages: a frame's material is the one of its page. An actor faces left on a mirrored plane (anim.h:
+ * nr_atlas_geometry): the plane's tangent frame mirrors with the picture, so the normal map still lights the side that faces
+ * the light.
+ *
+ * The blade's glow. Her sword is lit by a glow mask (the atlas's fourth sheet, white on the blade and black on everything
+ * else): a second plane per player on the actor's frame geometry, an additive `basic` material with the mask as its map,
+ * transparent enabled for WebGPU blend state, tinted by the player's accent, drawn after the actor with a small offset toward
+ * the camera and no depth write (glow_*).
  *
  * Controls (key / pad): move arrows / d-pad or left stick, attack Z / west, jump space / south, grab X / east,
  * special C / north, dash left shift / right shoulder, start Return / start, back Backspace / back.
- *   Title: start from a pad that has not joined joins its player (the keyboard and pad 0 are player 1, pad 1 player 2);
- *     start again from a player that is in begins the fight with the players that are in, 3 lives each in one pool.
- *   Fight: start from a pad that has not joined joins its player at the left edge of the camera's frame with 3 more
- *     lives; start from a pad that has joined does nothing.
+ *   Title: start from a pad that has not joined opens its player's hero selection (the keyboard and pad 0 are player 1,
+ *     pad 1 player 2): left and right move the cursor between the brawler and the blade, attack confirms and joins the player
+ *     with the hero; a hero a player holds cannot be confirmed by the other. Start again from a player that is in begins the
+ *     fight with the players that are in, 3 lives each in one pool.
+ *   Fight: start from a pad that has not joined opens its selection, and a confirm joins its player at the left edge of the
+ *     camera's frame with 3 more lives; start from a pad that has joined does nothing. Grab is held to guard with the blade.
  *   Upgrade (after wave 2): left picks the knockback special, right the dash, once a short grace period has passed; the first
  *     press wins and the lower port wins a tick both press on.
  *   Clear and game over: back returns to the title; start at game over is refused.
@@ -40,6 +49,8 @@
  *     the two players: the look gate's combat captures (input-look.json takes player 1 through a combo against the pillar, the
  *     radius special and the dash special). Plays on the combat checks' rules (hold_alt, no waves).
  *   NR_NO_TITLE: the fight begins on the first tick with no title, no upgrade pause and no HUD (the Unit 6 builds).
+ *   NR_BLADE_SCENE: with NR_DUMMIES and a blade as player 1, the dummies of the blade checks (layout_blade) in place of the combat checks'.
+ *   NR_BLADE_MASK: the players (bit 0 player 0, bit 1 player 1) of a build without a title that hold the blade; 0 is brawlers only.
  *   NR_STAGE_LEGACY: the look checkpoint's stage (a plain street, four fixed actors, no input); the lit-side and
  *     silhouette checks measure on it. NR_LIT_TEST implies it.
  *   NR_LIT_TEST: 0 = the street block; 1 = one hero held on one frame under a light that sweeps along x;
@@ -57,6 +68,7 @@
  *   NR_PERF_CONTROL: spins NR_PERF_CONTROL_MS per actor per frame in the render callback; the control build that must exceed
  *     the frame budget.
  *   NR_NO_FX_RING: the knockback special's ground ring and disc are not built (its flash light is); the control build of the shockwave check.
+ *   NR_NO_GLOW: the blade's glow planes are not built.
  *   NR_EXTRA_LIGHT: a fifth point light (intensity 0) is added to the scene, so every lit draw is an l0500 program state the
  *     table does not have (three.c draws a frame with fewer lights than a row's with that row, never one with more); the
  *     control build of the missing-state predicate.
@@ -116,6 +128,12 @@
 #ifndef NR_NO_TITLE
 #define NR_NO_TITLE 0
 #endif
+#ifndef NR_BLADE_MASK
+#define NR_BLADE_MASK 0
+#endif
+#ifndef NR_BLADE_SCENE
+#define NR_BLADE_SCENE 0
+#endif
 #ifndef NR_STRESS
 #define NR_STRESS 0
 #endif
@@ -134,12 +152,19 @@
 #ifndef NR_NO_FX_RING
 #define NR_NO_FX_RING 0
 #endif
+#ifndef NR_NO_GLOW
+#define NR_NO_GLOW 0
+#endif
 #define NR_PERF_RING 1024
 #define NR_ARENA (NR_LIT_TEST == 0 && NR_STAGE_LEGACY == 0)
 #define NR_UI (NR_ARENA && !NR_DUMMIES && !NR_LOOK && !NR_NO_TITLE) /* the game: a title, the HUD, the upgrade pause, the end screens */
 
 #define ACTORS (NR_LIT_TEST ? 1 : NR_ARENA ? NR_SIM_MAX_ACTORS : 4) /* the actors the state publishes */
-#define CHARS 3 /* hero, grunt, heavy */
+#define CHARS 4 /* brawler, grunt, heavy, blade */
+#define CH_BRAWLER 0
+#define CH_GRUNT 1
+#define CH_HEAVY 2
+#define CH_BLADE 3
 #define BOT_LOG 3072 /* bot input changes kept for the script generator */
 #define LIGHTS ARENA_LIGHTS
 #define TWO_PI 6.2831853f
@@ -161,6 +186,10 @@
  * (1.19 units: special_dash, facing right; tests/reach-check.mjs measures the atlas), so a hero held inside the frame
  * has its whole silhouette inside it. */
 #define CAMERA_ALLOWANCE 1.2f
+/* The blade's allowance: her widest frame reaches 1.984 units from its pivot (special_dash frame 2, to the right), the largest
+ * `widest` of docs/evidence/blade-fighter/widest-frame.json (node tools/render/reach.mjs games/nr/assets/atlases blade), rounded
+ * up to 0.1 as the brawler's 1.188 is. tests/reach-check.mjs holds both allowances to their atlases. */
+#define BLADE_ALLOWANCE 2.0f
 
 #define NEON_INTENSITY 28.0f
 #define AMBIENT_COLOR 0x7482a8 /* the legacy stage's fill; the street block's is in lights.json */
@@ -191,6 +220,10 @@ static struct {
   int32_t actor_target[ACTORS]; /* the player an enemy chases, or -1 */
   int32_t actor_away[ACTORS];   /* a hero whose pad is disconnected */
   int32_t actor_present[ACTORS];
+  int32_t actor_hero[ACTORS];   /* nr_hero: the hero a player holds (0 for every other actor) */
+  int32_t select_active[NR_PLAYERS]; /* the player is choosing its hero */
+  int32_t select_cursor[NR_PLAYERS]; /* the hero its cursor is on */
+  int32_t hero_lock, refused_confirms; /* bit per hero a player holds / confirms of a held hero */
   int32_t clip[ACTORS];       /* clip index in the actor's own atlas */
   int32_t step[ACTORS];       /* frame within the clip */
   int32_t frame[ACTORS];      /* frame of the actor's atlas */
@@ -234,14 +267,26 @@ static struct {
   /* presentation */
   nr_sim sim;
   nr_view view;
-  nr_atlas atlas[CHARS];      /* hero, grunt, heavy */
-  nr_atlas hero_p2;           /* the hero's colour sheet for player 2 (accent cyan; player 1's is magenta): the same frames and normals */
+  nr_atlas atlas[CHARS];      /* brawler, grunt, heavy, blade */
+  nr_atlas accent[CHARS];     /* player 2's colour sheets (accent cyan; player 1's atlas is magenta): the same frames and normals; only the heroes have one */
+  bool has_accent[CHARS];
   int vclip[CHARS][NR_ST_COUNT]; /* the atlas clip each state shows, per character */
   arena ar;
   t3_renderer *renderer;
   t3_scene *scene;
   t3_camera *camera;
   t3_mesh *mesh[ACTORS][CHARS]; /* one plane per character for every actor; the one of the actor's character is shown */
+#if NR_ARENA
+  /* the blade's glow (glow_*): per player a plane on the actor's frame geometry, a material per page. Outside the checksum. */
+  t3_mesh *glow_mesh[NR_PLAYERS];
+  t3_material *glow_mat[NR_PLAYERS][NR_MAX_PAGES];
+  int32_t glow_on[NR_PLAYERS];   /* the glow plane is shown */
+  int32_t glow_page[NR_PLAYERS]; /* the page of the frame it shows */
+  /* Strike reach, drawn only during the active window. */
+  t3_geometry *slash_geom[2];    /* facing right, facing left */
+  t3_mesh *slash_mesh[NR_PLAYERS];
+  int32_t slash_on[NR_PLAYERS];  /* the crescent is shown */
+#endif
   t3_light *light[LIGHTS];
   float pitch, view_dist, view_w, view_h;
   int32_t render_w, render_h;
@@ -282,11 +327,14 @@ static void place_camera(void) {
 #if NR_ARENA
 
 /* The clip an actor's state shows, per character. `fixed` is a frame of the clip held for the whole state, FRAME_BY_TICK
- * plays the clip from the tick the state was entered, FRAME_LAST holds its last frame. The jump kick and the grab have
- * no clip yet (the owner hand-keys them): the jump kick shows the last frame of the jump, the grab the first frame of
- * the idle. A state a character never enters shows its idle. A dead enemy lies on its last frame. */
+ * plays the clip from the tick the state was entered, FRAME_LAST holds its last frame, FRAME_FIT spreads the clip's frames
+ * evenly over the state's length (the blade's swings are shorter than their clips, which carry a recovery the state
+ * skips). The brawler's jump kick and grab have no clip yet (the owner hand-keys them): the jump kick shows the last frame
+ * of the jump, the grab the first frame of the idle; the blade's jump attack shows the same jump frame from her own sheet
+ * and her grab button guards. A state a character never enters shows its idle. A dead enemy lies on its last frame. */
 #define FRAME_BY_TICK -1
 #define FRAME_LAST -2
+#define FRAME_FIT -3
 typedef struct { const char *clip; int fixed; } visual;
 static const visual VIS_HERO[NR_ST_COUNT] = {
   [NR_ST_IDLE] = { "idle", FRAME_BY_TICK },
@@ -309,6 +357,29 @@ static const visual VIS_HERO[NR_ST_COUNT] = {
   [NR_ST_THROWN] = { "knockdown", 1 },
   [NR_ST_DEAD] = { "knockdown", FRAME_LAST },
 };
+/* The blade's own sheet. The shared states are her versions of the clips; her appended states map to hit1..3, dash, guard
+ * and guard_hit. A grab or a throw is never entered (her grab button guards). */
+static const visual VIS_BLADE[NR_ST_COUNT] = {
+  [NR_ST_IDLE] = { "idle", FRAME_BY_TICK },
+  [NR_ST_WALK] = { "walk", FRAME_BY_TICK },
+  [NR_ST_RUN] = { "run", FRAME_BY_TICK },
+  [NR_ST_JUMP] = { "jump", FRAME_BY_TICK },
+  [NR_ST_JUMPKICK] = { "jump", FRAME_LAST },
+  [NR_ST_HURT] = { "hurt", FRAME_BY_TICK },
+  [NR_ST_KNOCKDOWN] = { "knockdown", FRAME_BY_TICK },
+  [NR_ST_GETUP] = { "getup", FRAME_BY_TICK },
+  [NR_ST_SPECIAL_KNOCKBACK] = { "special_knockback", FRAME_BY_TICK },
+  [NR_ST_SPECIAL_DASH] = { "special_dash", FRAME_BY_TICK },
+  [NR_ST_GRABBED] = { "hurt", 0 },
+  [NR_ST_THROWN] = { "knockdown", 1 },
+  [NR_ST_DEAD] = { "knockdown", FRAME_LAST },
+  [NR_ST_BLADE_HIT1] = { "hit1", FRAME_FIT },
+  [NR_ST_BLADE_HIT2] = { "hit2", FRAME_FIT },
+  [NR_ST_BLADE_HIT3] = { "hit3", FRAME_FIT },
+  [NR_ST_BLADE_DASH] = { "dash", FRAME_BY_TICK },
+  [NR_ST_GUARD] = { "guard", FRAME_BY_TICK },
+  [NR_ST_GUARD_FLINCH] = { "guard_hit", FRAME_BY_TICK },
+};
 static const visual VIS_GRUNT[NR_ST_COUNT] = {
   [NR_ST_IDLE] = { "idle", FRAME_BY_TICK },
   [NR_ST_WALK] = { "walk", FRAME_BY_TICK },
@@ -328,10 +399,11 @@ static const visual VIS_HEAVY[NR_ST_COUNT] = {
   [NR_ST_STAGGER] = { "stagger", FRAME_BY_TICK },
   [NR_ST_DEAD] = { "stagger", FRAME_LAST },
 };
-static const visual *const VIS[CHARS] = { VIS_HERO, VIS_GRUNT, VIS_HEAVY };
+static const visual *const VIS[CHARS] = { [CH_BRAWLER] = VIS_HERO, [CH_GRUNT] = VIS_GRUNT, [CH_HEAVY] = VIS_HEAVY, [CH_BLADE] = VIS_BLADE };
+static const char *const ACCENT_NAME[CHARS] = { [CH_BRAWLER] = "hero-p2", [CH_BLADE] = "blade-p2" }; /* player 2's colour sheets; the enemies have none */
 
-/* The character (atlas) an actor of `kind` is drawn with: the test dummy is a hero. */
-static int char_of(int32_t kind) { return kind == NR_KIND_GRUNT ? 1 : kind == NR_KIND_HEAVY ? 2 : 0; }
+/* The character (atlas) an actor of `kind` holding `hero` is drawn with: the test dummy is a hero (a brawler). */
+static int char_of(int32_t kind, int32_t hero) { return kind == NR_KIND_GRUNT ? CH_GRUNT : kind == NR_KIND_HEAVY ? CH_HEAVY : hero == NR_HERO_BLADE ? CH_BLADE : CH_BRAWLER; }
 
 /* The atlas clip of every state of every character, from the tables above; false when an atlas lacks a clip. */
 static bool resolve_visuals(void) {
@@ -378,6 +450,7 @@ static void input_from_mask(uint16_t now, uint16_t was, nr_input *in) {
   in->grab = edge & BTN_GRAB;
   in->special = edge & BTN_SPECIAL;
   in->dash = edge & BTN_DASH;
+  in->grab_held = now & BTN_GRAB;
   in->special_alt = now & BTN_ALT;
   in->start = edge & BTN_START;
   in->back = edge & BTN_BACK;
@@ -409,6 +482,7 @@ static void read_input(int p, nr_input *in) {
   in->attack = cw_action_just_pressed(p, S.attack);
   in->jump = cw_action_just_pressed(p, S.jump);
   in->grab = cw_action_just_pressed(p, S.grab);
+  in->grab_held = cw_action_pressed(p, S.grab);
   in->special = cw_action_just_pressed(p, S.special);
   in->dash = cw_action_just_pressed(p, S.dash);
   in->special_alt = cw_action_pressed(p, S.special_alt);
@@ -440,11 +514,13 @@ static bool bot_on(int p) { return (NR_BOT_MASK >> p) & 1 || S.demo == 2; }
 
 static bool bot_free(const nr_actor *a) { return a->state == NR_ST_IDLE || a->state == NR_ST_WALK || a->state == NR_ST_RUN; }
 
-/* The menus. On the title player 1 joins, player 2 joins and player 1 starts the fight again, 20 ticks apart; in the
- * upgrade pause player 2 (player 1 when it is alone) picks the dash a moment after the grace period; at clear and game over
- * player 1 presses back after BOT_REST ticks. Each press is held two ticks, so it is one edge. */
+/* The menus. On the title player 1 opens its selection and confirms the hero the cursor offers (the brawler), player 2
+ * does the same (the blade, the one left) and player 1 starts the fight, 20 ticks apart; in the upgrade pause player 2
+ * (player 1 when it is alone) picks the dash a moment after the grace period; at clear and game over player 1 presses
+ * back after BOT_REST ticks. Each press is held two ticks, so it is one edge. */
 #define BOT_MENU_FIRST 20
 #define BOT_MENU_GAP 20
+#define BOT_CONFIRM_DELAY 4 /* ticks from a start press to its attack press */
 #define BOT_PICK_DELAY 20
 static bool bot_press_at(int32_t since, int32_t at) { return since >= at && since < at + 2; }
 
@@ -455,6 +531,7 @@ static uint16_t bot_menu(int p) {
     case NR_PH_TITLE:
       if (p == 0 && (bot_press_at(since, BOT_MENU_FIRST) || bot_press_at(since, BOT_MENU_FIRST + 2 * BOT_MENU_GAP))) return BTN_START;
       if (p == 1 && bot_press_at(since, BOT_MENU_FIRST + BOT_MENU_GAP)) return BTN_START;
+      if (bot_press_at(since, BOT_MENU_FIRST + p * BOT_MENU_GAP + BOT_CONFIRM_DELAY)) return BTN_ATTACK;
       return 0;
     case NR_PH_UPGRADE:
       if (p == (s->actor[1].present ? 1 : 0) && bot_press_at(since, NR_UPGRADE_GRACE + BOT_PICK_DELAY)) return BTN_RIGHT;
@@ -464,11 +541,34 @@ static uint16_t bot_menu(int p) {
   }
 }
 
+/* A blade bot guards when an enemy is mid-swing and reaches her: the direction of the nearest such enemy, or 0. The grunt's
+ * punch and the heavy's hook are only coming while their hit ticks have not passed. */
+#define BOT_GUARD_REACH_X 1.6f
+#define BOT_GUARD_REACH_X_HEAVY 2.1f
+#define BOT_GUARD_REACH_Z 0.8f
+static uint16_t blade_threat(const nr_sim *s, const nr_actor *me) {
+  uint16_t dir = 0;
+  float best = 0.0f;
+  for (int i = NR_PLAYERS; i < s->actor_count; i++) {
+    const nr_actor *e = &s->actor[i];
+    if (!e->present || e->hp <= 0 || (e->state != NR_ST_ATTACK && e->state != NR_ST_HEAVY_ATTACK)) continue;
+    const nr_state_info *info = nr_state_info_of(e->state);
+    float dx = e->x - me->x, adx = dx < 0.0f ? -dx : dx, dz = e->lane - me->lane, adz = dz < 0.0f ? -dz : dz;
+    if (e->tick >= info->startup + info->active || adz > BOT_GUARD_REACH_Z || adx > (e->state == NR_ST_HEAVY_ATTACK ? BOT_GUARD_REACH_X_HEAVY : BOT_GUARD_REACH_X)) continue;
+    if (!dir || adx < best) { dir = dx >= 0.0f ? BTN_RIGHT : BTN_LEFT; best = adx; }
+  }
+  return dir;
+}
+
 static uint16_t bot_choose(int p) {
   const nr_sim *s = &S.sim;
   if (s->phase != NR_PH_FIGHT) return bot_menu(p);
   const nr_actor *me = &s->actor[p];
   if (!me->present || me->hp <= 0 || me->state == NR_ST_DEAD) return 0;
+  if (me->hero == NR_HERO_BLADE && (bot_free(me) || me->state == NR_ST_GUARD || me->state == NR_ST_GUARD_FLINCH)) {
+    uint16_t toward = blade_threat(s, me);
+    if (toward) return (uint16_t)(toward | BTN_GRAB);
+  }
   for (int i = NR_PLAYERS; i < s->actor_count; i++)
     if (!s->actor[i].present || s->actor[i].hp <= 0) bot.grabbed[p] &= ~(1u << i);
   int best = -1, near = 0;
@@ -495,7 +595,7 @@ static uint16_t bot_choose(int p) {
     bool heavy = e->kind == NR_KIND_HEAVY, in_reach = adx <= (heavy ? 1.3f : BOT_REACH_X) && adz <= BOT_REACH_Z;
     if (in_reach) {
       if (bot_free(me)) {
-        bool try_grab = !((bot.grabbed[p] >> best) & 1) && (heavy || best % 3 == 0);
+        bool try_grab = me->hero != NR_HERO_BLADE && !((bot.grabbed[p] >> best) & 1) && (heavy || best % 3 == 0); /* her grab button guards */
         if (try_grab) {
           m = (uint16_t)(toward | BTN_GRAB);
           bot.grabbed[p] |= 1u << best;
@@ -505,7 +605,7 @@ static uint16_t bot_choose(int p) {
         } else {
           m = (uint16_t)(toward | BTN_ATTACK);
         }
-      } else if ((me->state == NR_ST_HIT1 || me->state == NR_ST_HIT2) && me->tick >= 14) {
+      } else if ((me->state == NR_ST_HIT1 || me->state == NR_ST_HIT2 || me->state == NR_ST_BLADE_HIT1 || me->state == NR_ST_BLADE_HIT2) && me->tick >= 14) {
         m = BTN_ATTACK;
       }
     } else {
@@ -557,13 +657,20 @@ static void bot_commit(void) {
 /* The clip, frame and the published fields of actor i from the simulation. */
 static void pose_actor(int i) {
   const nr_actor *a = &S.sim.actor[i];
-  int c = char_of(a->kind);
+  int c = char_of(a->kind, a->hero);
   const nr_atlas *at = &S.atlas[c];
   const visual *v = &VIS[c][a->state];
   int clip = S.vclip[c][a->state];
   S.clip[i] = clip;
   S.clip_tick[i] = a->tick;
-  S.step[i] = v->clip == NULL ? nr_clip_step_at(at, clip, a->tick) : v->fixed >= 0 ? v->fixed : v->fixed == FRAME_LAST ? at->clips[clip].count - 1 : nr_clip_step_at(at, clip, a->tick);
+  if (!v->clip || v->fixed == FRAME_BY_TICK) {
+    S.step[i] = nr_clip_step_at(at, clip, a->tick);
+  } else if (v->fixed == FRAME_FIT) {
+    int32_t len = nr_state_info_of(a->state)->total, n = at->clips[clip].count;
+    S.step[i] = len > 0 && a->tick < len ? (int)((int64_t)a->tick * n / len) : n - 1;
+  } else {
+    S.step[i] = v->fixed == FRAME_LAST ? at->clips[clip].count - 1 : v->fixed;
+  }
   S.frame[i] = at->clips[clip].first + S.step[i];
   S.pos[i][0] = a->x;
   S.pos[i][1] = a->lane;
@@ -580,6 +687,7 @@ static void pose_actor(int i) {
   S.actor_target[i] = a->target;
   S.actor_away[i] = a->away;
   S.actor_present[i] = a->present;
+  S.actor_hero[i] = a->hero;
 }
 
 #if NR_UI
@@ -597,7 +705,11 @@ static void fill_ui(void) {
     u->present[p] = s->actor[p].present;
     u->away[p] = s->actor[p].away;
     u->hp[p] = s->actor[p].hp;
+    u->hero[p] = s->actor[p].hero;
+    u->selecting[p] = s->selecting[p];
+    u->cursor[p] = s->cursor[p];
   }
+  u->hero_lock = s->hero_lock;
   u->hp_max = NR_HERO_HP;
   u->variant = s->special_variant;
   u->upgrade_done = s->upgrade_done;
@@ -611,7 +723,7 @@ static void publish_sim(void) {
 #if NR_STRESS
   /* every actor on a frame of its own atlas that no other actor of that atlas shows, moving on every 6 ticks */
   for (int i = 0; i < ACTORS; i++) {
-    const nr_atlas *at = &S.atlas[char_of(S.sim.actor[i].kind)];
+    const nr_atlas *at = &S.atlas[char_of(S.sim.actor[i].kind, S.sim.actor[i].hero)];
     S.frame[i] = (i * 3 + S.sim.ticks / 6) % at->frame_count;
   }
 #endif
@@ -632,6 +744,10 @@ static void publish_sim(void) {
   S.pick_player = S.sim.pick_player;
   S.joins = S.sim.joins;
   S.ignored_starts = S.sim.ignored_starts;
+  memcpy(S.select_active, S.sim.selecting, sizeof S.select_active);
+  memcpy(S.select_cursor, S.sim.cursor, sizeof S.select_cursor);
+  S.hero_lock = S.sim.hero_lock;
+  S.refused_confirms = S.sim.refused_confirms;
   memcpy(S.sfx_count, S.sim.sfx_count, sizeof S.sfx_count);
   memcpy(S.sfx_tick, S.sim.sfx_tick, sizeof S.sfx_tick);
 #if NR_UI
@@ -659,7 +775,7 @@ static void layout_stress(void) {
  * start, facing right, and swings on a schedule (a hit, a hit inside the invulnerability the first one gives, then a
  * knockdown) at whoever stands in its reach: only the combat script walks a player there; 8 and 2 stand on the dash
  * special's path. All but 7 face left. */
-#if NR_DUMMIES
+#if NR_DUMMIES && !NR_BLADE_SCENE
 static void layout_dummies(void) {
   nr_sim_add_dummy(&S.sim, 11.7f, 1.35f, 99, true, -1);
   nr_sim_add_dummy(&S.sim, 2.4f, 0.6f, 12, true, -1);
@@ -670,6 +786,32 @@ static void layout_dummies(void) {
   static const nr_strike STRIKES[] = { { 80, NR_ST_HIT1 }, { 110, NR_ST_HIT1 }, { 170, NR_ST_HIT3 } };
   nr_sim_set_strikes(&S.sim, striker, STRIKES, 3);
   nr_sim_add_dummy(&S.sim, 10.0f, 1.4f, 12, true, -1);
+}
+#endif
+
+/* The blade's dummies (NR_BLADE_SCENE; the blade is player 1 at the start, a brawler player 2). Every dummy has 99 hp and cannot be
+ * grabbed. Actor 2 stands at the blade's own x, on her lane (the exact-x block); 3 and 4 are on the dash strike's path one lane
+ * away; 5 takes the combo and 6 is the brawler's twin of it, the same distance from the brawler; 7 and 8 are the grunts that punch
+ * her from the front and the back; 9 is a second punch from the front; 10 is the heavy's hook. Their swings are on a schedule
+ * (STRIKE in tests/sim-check.mjs mirrors these ticks); input-blade.json walks the blade between them. */
+#if NR_BLADE_SCENE
+static void layout_blade(void) {
+  nr_sim_add_dummy(&S.sim, 0.0f, 0.6f, 99, false, 1);
+  nr_sim_add_dummy(&S.sim, 1.6f, 1.5f, 99, false, -1);
+  nr_sim_add_dummy(&S.sim, 2.6f, 1.5f, 99, false, -1);
+  nr_sim_add_dummy(&S.sim, 4.05f, -0.6f, 99, false, -1);
+  nr_sim_add_dummy(&S.sim, 6.0f, -1.5f, 99, false, -1);
+  int a = nr_sim_add_dummy(&S.sim, 4.0f, 0.6f, 99, false, -1);
+  int b = nr_sim_add_dummy(&S.sim, 2.0f, 0.6f, 99, false, 1);
+  int f = nr_sim_add_dummy(&S.sim, 4.0f, 0.6f, 99, false, -1);
+  int h = nr_sim_add_dummy(&S.sim, 7.4f, 0.6f, 99, false, -1);
+  static const nr_strike E[] = { { 70, NR_ST_ATTACK } }, A[] = { { 300, NR_ST_ATTACK }, { 380, NR_ST_ATTACK }, { 440, NR_ST_ATTACK }, { 530, NR_ST_ATTACK } },
+                         B[] = { { 301, NR_ST_ATTACK } }, F[] = { { 383, NR_ST_ATTACK }, { 443, NR_ST_ATTACK } }, H[] = { { 640, NR_ST_HEAVY_ATTACK } };
+  nr_sim_set_strikes(&S.sim, 2, E, 1);
+  nr_sim_set_strikes(&S.sim, a, A, 4);
+  nr_sim_set_strikes(&S.sim, b, B, 1);
+  nr_sim_set_strikes(&S.sim, f, F, 2);
+  nr_sim_set_strikes(&S.sim, h, H, 1);
 }
 #endif
 
@@ -706,7 +848,11 @@ static void start_sim(void) {
 #if NR_DUMMIES
   S.sim.waves_on = 0;
   S.sim.hold_alt = 1;
+#if NR_BLADE_SCENE
+  layout_blade();
+#else
   layout_dummies();
+#endif
 #elif NR_LOOK
   S.sim.waves_on = 0;
   S.sim.hold_alt = 1;
@@ -721,6 +867,10 @@ static void start_sim(void) {
 #if NR_UI
   nr_sim_enter_title(&S.sim);
 #endif
+#endif
+#if !NR_UI
+  /* a run without a title has no selection: the players named by NR_BLADE_MASK are blades, the rest brawlers */
+  for (int p = 0; p < NR_PLAYERS; p++) nr_sim_set_hero(&S.sim, p, (NR_BLADE_MASK >> p) & 1 ? NR_HERO_BLADE : NR_HERO_BRAWLER);
 #endif
   memset(&bot, 0, sizeof bot);
   memset(S.sfx_seen, 0, sizeof S.sfx_seen);
@@ -981,6 +1131,151 @@ static void fx_sync(void) {
   t3_object_set_position(f, S.pos[p][0], FX_FLASH_Y, S.pos[p][1] + FX_FLASH_Z);
   f->intensity = S.fx_flash;
 }
+
+/* ── the blade's glow ────────────────────────────────────────────────────────────────────────────────────────────── */
+
+/* The transparent list draws the additive mask after the opaque actors. The offset toward
+ * the camera clears the actor's own depth but stays below the same-lane actor spacing. */
+#define GLOW_ORDER 1
+#define GLOW_OFFSET 0.002f /* units toward the camera along the view axis; less than LANE_EPS (0.004) */
+#define GLOW_PEAK 1.0f     /* share of the accent colour the mask's white shows */
+
+static void glow_build(void) {
+#if !NR_NO_GLOW
+  if (!nr_atlas_load_glow(&S.atlas[CH_BLADE])) {
+    cw_error("nr: the blade's glow sheets did not load");
+    return;
+  }
+  for (int p = 0; p < NR_PLAYERS; p++) {
+    for (int g = 0; g < S.atlas[CH_BLADE].page_count; g++) {
+      S.glow_mat[p][g] = nr_atlas_glow_material(&S.atlas[CH_BLADE], g, FX_COLOR[p]);
+      S.glow_mat[p][g]->color = (t3_color){ S.fx_base[p].r * GLOW_PEAK, S.fx_base[p].g * GLOW_PEAK, S.fx_base[p].b * GLOW_PEAK };
+    }
+    t3_mesh *mesh = t3_mesh_new(S.atlas[CH_BLADE].geom[0], S.glow_mat[p][0]);
+    t3_object_set_rotation(mesh, -S.pitch, 0, 0);
+    mesh->base.render_order = GLOW_ORDER;
+    mesh->base.visible = false;
+    t3_object_add((t3_object *)S.scene, mesh);
+    S.glow_mesh[p] = mesh;
+  }
+#endif
+}
+
+/* Follows the actor's plane (`m`, set by sync_scene): same frame geometry, flip and position, GLOW_OFFSET toward the camera. */
+static void glow_sync(int p, const t3_mesh *m, int frame, float sp, float cp) {
+  const nr_atlas *at = &S.atlas[CH_BLADE];
+  bool on = S.glow_mesh[p] && S.actor_present[p] && S.actor_hero[p] == NR_HERO_BLADE && !NR_NO_HEROES;
+  S.glow_on[p] = on;
+  S.glow_page[p] = on ? at->frame_page[frame] : 0;
+  if (!S.glow_mesh[p]) return;
+  t3_mesh *g = S.glow_mesh[p];
+  g->base.visible = on;
+  if (!on) return;
+  g->geometry = m->geometry;
+  g->materials[0] = S.glow_mat[p][at->frame_page[frame]];
+  t3_object_set_position(g, m->base.position.x, m->base.position.y + GLOW_OFFSET * sp, m->base.position.z + GLOW_OFFSET * cp);
+}
+
+/* Mirror the two edges of a tapered arc and reverse the winding for left-facing strikes. */
+#define SLASH_SEGMENTS 16
+#define SLASH_FROM 1.57f
+#define SLASH_TO 0.01f
+#define SLASH_BELLY 0.13f /* how far the inner edge sits inside the outer edge, as a share of the radius, at the middle */
+#define SLASH_TAIL 0.6f   /* colour scale on the strike's last active tick; 1 on its first */
+
+static t3_geometry *slash_geometry(bool flip) {
+  float pos[(SLASH_SEGMENTS + 1) * 2 * 3], nor[(SLASH_SEGMENTS + 1) * 2 * 3], uv[(SLASH_SEGMENTS + 1) * 2 * 2];
+  uint16_t idx[SLASH_SEGMENTS * 6];
+  for (int i = 0; i <= SLASH_SEGMENTS; i++) {
+    float s = (float)i / (float)SLASH_SEGMENTS, a = SLASH_FROM + (SLASH_TO - SLASH_FROM) * s, c, n;
+    cw_sincos(a, &n, &c);
+    float inset = 1.0f - SLASH_BELLY * cw_sin(0.5f * TWO_PI * s);
+    for (int k = 0; k < 2; k++) { /* outer, inner */
+      int v = i * 2 + k;
+      float r = k ? inset : 1.0f;
+      pos[v * 3 + 0] = (flip ? -c : c) * r;
+      /* Start at shoulder height and sweep through the full reach. */
+      pos[v * 3 + 1] = n * r * (1.0f - 0.36f * (1.0f - c) * (1.0f - c));
+      pos[v * 3 + 2] = 0.0f;
+      nor[v * 3 + 0] = nor[v * 3 + 1] = 0.0f;
+      nor[v * 3 + 2] = 1.0f;
+      uv[v * 2 + 0] = uv[v * 2 + 1] = 0.5f;
+    }
+  }
+  for (int i = 0; i < SLASH_SEGMENTS; i++) {
+    uint16_t o0 = (uint16_t)(i * 2), i0 = o0 + 1, o1 = o0 + 2, i1 = o0 + 3;
+    uint16_t *t = &idx[i * 6];
+    if (flip) { /* mirrored: the other winding */
+      t[0] = o0, t[1] = o1, t[2] = i0, t[3] = i0, t[4] = o1, t[5] = i1;
+    } else {
+      t[0] = o0, t[1] = i0, t[2] = o1, t[3] = i0, t[4] = i1, t[5] = o1;
+    }
+  }
+  t3_geometry *g = t3_geometry_new();
+  t3_attribute *a = t3_attribute_new(T3_FLOAT32, pos, (SLASH_SEGMENTS + 1) * 2, 3);
+  t3_geometry_set_attribute(g, T3_ATTR_POSITION, a);
+  t3_release(a);
+  a = t3_attribute_new(T3_FLOAT32, nor, (SLASH_SEGMENTS + 1) * 2, 3);
+  t3_geometry_set_attribute(g, T3_ATTR_NORMAL, a);
+  t3_release(a);
+  a = t3_attribute_new(T3_FLOAT32, uv, (SLASH_SEGMENTS + 1) * 2, 2);
+  t3_geometry_set_attribute(g, T3_ATTR_UV, a);
+  t3_release(a);
+  a = t3_attribute_new(T3_UINT16, idx, SLASH_SEGMENTS * 6, 1);
+  t3_geometry_set_index(g, a);
+  t3_release(a);
+  t3_geometry_compute_bounding_sphere(g);
+  return g;
+}
+
+static void slash_build(void) {
+  static const uint8_t white[4] = { 255, 255, 255, 255 };
+  t3_texture *tex = t3_texture_new(1, 1, white);
+  tex->mag_filter = tex->min_filter = T3_NEAREST;
+  tex->generate_mipmaps = false;
+  tex->color_space = T3_SRGB_COLOR_SPACE;
+  S.slash_geom[0] = slash_geometry(false);
+  S.slash_geom[1] = slash_geometry(true);
+  for (int p = 0; p < NR_PLAYERS; p++) {
+    t3_material *m = t3_mesh_basic_material_new(FX_COLOR[p]);
+    t3_material_set_map(m, tex);
+    m->alpha_test = 0.5f;
+    m->blending = T3_ADDITIVE_BLENDING;
+    m->transparent = true;
+    m->depth_write = false;
+    t3_mesh *mesh = t3_mesh_new(S.slash_geom[0], m);
+    t3_object_set_rotation(mesh, -S.pitch, 0, 0);
+    mesh->base.render_order = GLOW_ORDER;
+    mesh->base.visible = false;
+    t3_object_add((t3_object *)S.scene, mesh);
+    S.slash_mesh[p] = mesh;
+  }
+}
+
+static float slash_scale(int p) {
+  int32_t st = S.actor_state[p];
+  if (!S.actor_present[p] || S.actor_hero[p] != NR_HERO_BLADE || st < NR_ST_BLADE_HIT1 || st > NR_ST_BLADE_HIT3) return 0.0f;
+  const nr_state_info *info = nr_state_info_of(st);
+  int32_t k = S.actor_state_tick[p] - info->startup;
+  if (k < 0 || k >= info->active) return 0.0f;
+  return 1.0f - (1.0f - SLASH_TAIL) * (float)k / (float)(info->active > 1 ? info->active - 1 : 1);
+}
+
+static void slash_sync(int p, float sp, float cp) {
+  t3_mesh *mesh = S.slash_mesh[p];
+  if (!mesh) return;
+  float scale = NR_NO_HEROES ? 0.0f : slash_scale(p), x0, x1, y0, y1;
+  bool on = scale > 0.0f && nr_state_box(S.actor_state[p], &x0, &x1, &y0, &y1);
+  S.slash_on[p] = on;
+  mesh->base.visible = on;
+  if (!on) return;
+  float face = S.actor_facing[p] < 0 ? -1.0f : 1.0f;
+  mesh->geometry = S.slash_geom[face < 0.0f];
+  t3_material *m = mesh->materials[0];
+  m->color = (t3_color){ S.fx_base[p].r * scale, S.fx_base[p].g * scale, S.fx_base[p].b * scale };
+  t3_object_set_position(mesh, S.pos[p][0] + face * x0, S.actor_y[p] + y0 * cp + GLOW_OFFSET * sp, S.pos[p][2] - y0 * sp + GLOW_OFFSET * cp);
+  t3_object_set_scale(mesh, x1 - x0, y1 - y0, 1.0f);
+}
 #endif
 
 static void fixed_update(void *user, double dt) {
@@ -1017,11 +1312,11 @@ static double wall_ms(void) {
 }
 #endif
 
-/* The character an actor is drawn with: the grunts and heavies of the street block have their own, everything else
- * (the heroes, the dummies, the legacy stage's actors) is the hero. */
+/* The character an actor is drawn with: the grunts and heavies of the street block have their own, a blade player the
+ * blade's, everything else (the brawler, the dummies, the legacy stage's actors) is the brawler. */
 static int char_of_actor(int i) {
 #if NR_ARENA
-  return char_of(S.actor_kind[i]);
+  return char_of(S.actor_kind[i], S.actor_hero[i]);
 #else
   (void)i;
   return 0;
@@ -1075,7 +1370,7 @@ static void build_scene(int w, int h) {
   for (int i = 0; i < ACTORS; i++) {
     for (int c = 0; c < (NR_ARENA ? CHARS : 1); c++) {
       /* the players wear their HUD colours: player 2 (actor 1) draws with the hero's second colour sheet */
-      t3_material *mat = NR_ARENA && c == 0 && i == 1 ? S.hero_p2.material : S.atlas[c].material;
+      t3_material *mat = NR_ARENA && i == 1 && S.has_accent[c] ? S.accent[c].material : S.atlas[c].material;
       S.mesh[i][c] = t3_mesh_new(S.atlas[c].geom[c == char_of_actor(i) ? S.frame[i] : 0], mat);
       t3_object_set_rotation(S.mesh[i][c], -S.pitch, 0, 0);
       S.mesh[i][c]->base.visible = false;
@@ -1084,6 +1379,8 @@ static void build_scene(int w, int h) {
   }
 #if NR_ARENA
   fx_build();
+  glow_build();
+  slash_build();
 #endif
 }
 
@@ -1108,7 +1405,16 @@ static void sync_scene(void) {
     for (int c = 0; c < (NR_ARENA ? CHARS : 1); c++) S.mesh[i][c]->base.visible = !NR_NO_HEROES && c == shown && S.actor_present[i];
     t3_mesh *m = S.mesh[i][shown];
     m->geometry = nr_atlas_geometry(at, S.frame[i], face < 0.0f);
+    /* a frame draws with the material of its page (the blade has two); player 2's is the colour variant of it */
+    const nr_atlas *mat_at = NR_ARENA && i == 1 && S.has_accent[shown] ? &S.accent[shown] : at;
+    m->materials[0] = mat_at->page_material[at->frame_page[S.frame[i]]];
     t3_object_set_position(m, S.pos[i][0] + right * face, S.actor_y[i] + up * cp, S.pos[i][2] - up * sp);
+#if NR_ARENA
+    if (i < NR_PLAYERS) {
+      glow_sync(i, m, S.frame[i], sp, cp);
+      slash_sync(i, sp, cp);
+    }
+#endif
   }
   for (int i = 0; i < LIGHTS; i++) {
     t3_object_set_position(S.light[i], S.light_pos[i][0], S.light_pos[i][1], S.light_pos[i][2]);
@@ -1155,6 +1461,11 @@ static void register_debug(void) {
   cw_debug_field("nr.actor_target", S.actor_target, CW_DBG_I32, ACTORS);
   cw_debug_field("nr.actor_away", S.actor_away, CW_DBG_I32, ACTORS);
   cw_debug_field("nr.actor_present", S.actor_present, CW_DBG_I32, ACTORS);
+  cw_debug_field("nr.actor_hero", S.actor_hero, CW_DBG_I32, ACTORS);
+  cw_debug_field("nr.select_active", S.select_active, CW_DBG_I32, NR_PLAYERS);
+  cw_debug_field("nr.select_cursor", S.select_cursor, CW_DBG_I32, NR_PLAYERS);
+  cw_debug_i32("nr.hero_lock", &S.hero_lock);
+  cw_debug_i32("nr.refused_confirms", &S.refused_confirms);
   cw_debug_field("nr.rng", S.rng, CW_DBG_U32, 4);
   cw_debug_i32("nr.wave", &S.wave);
   cw_debug_i32("nr.lives", &S.lives);
@@ -1189,6 +1500,9 @@ static void register_debug(void) {
   cw_debug_f32_array("nr.fx_alpha", S.fx_alpha, NR_PLAYERS);
   cw_debug_f32("nr.fx_flash", &S.fx_flash);
   cw_debug_i32("nr.fx_flash_player", &S.fx_flash_player);
+  cw_debug_field("nr.glow_on", S.glow_on, CW_DBG_I32, NR_PLAYERS);
+  cw_debug_field("nr.glow_page", S.glow_page, CW_DBG_I32, NR_PLAYERS);
+  cw_debug_field("nr.slash_on", S.slash_on, CW_DBG_I32, NR_PLAYERS);
 #endif
 #if NR_BOT_MASK
   cw_debug_field("nr.bot_log", S.bot_log, CW_DBG_I32, BOT_LOG * 2);
@@ -1269,7 +1583,7 @@ static void init(void *user) {
   S.arena_on = NR_ARENA;
   S.checksum = CW_HASH32_INIT;
   init_camera_constants();
-  static const char *const ATLAS_NAME[CHARS] = { "hero", "grunt", "heavy" };
+  static const char *const ATLAS_NAME[CHARS] = { "hero", "grunt", "heavy", "blade" };
   for (int c = 0; c < (NR_ARENA ? CHARS : 1); c++) {
     if (!nr_atlas_load(&S.atlas[c], ATLAS_NAME[c], PPU, NR_FLAT_NORMALS)) {
       cw_error("nr: the %s atlas did not load", ATLAS_NAME[c]);
@@ -1278,9 +1592,13 @@ static void init(void *user) {
   }
   for (int i = 0; i < ACTORS; i++) S.actor_facing[i] = NR_LIT_FACE; /* the sim sets the arena's actors' facing */
 #if NR_ARENA
-  if (!nr_atlas_variant(&S.hero_p2, &S.atlas[0], "atlases/hero-p2.png")) {
-    cw_error("nr: the hero's second colour sheet did not load");
-    return;
+  for (int c = 0; c < CHARS; c++) {
+    if (!ACCENT_NAME[c]) continue;
+    if (!nr_atlas_variant(&S.accent[c], &S.atlas[c], ACCENT_NAME[c])) {
+      cw_error("nr: the %s's second colour sheets did not load", ATLAS_NAME[c]);
+      return;
+    }
+    S.has_accent[c] = true;
   }
   /* a standing actor's head recedes behind its ground point by its height times the sine of the plane's pitch */
   float reach = HERO_ATLAS.pivot_y / PPU * cw_sin(S.pitch) + 0.03f;
@@ -1289,12 +1607,12 @@ static void init(void *user) {
     return;
   }
   int slots[NR_HERO_CLIP_COUNT];
-  if (!nr_clips_resolve(&S.atlas[0], nr_hero_clips, NR_HERO_CLIP_COUNT, slots) || !nr_clips_resolve(&S.atlas[1], nr_grunt_clips, NR_GRUNT_CLIP_COUNT, slots) ||
-      !nr_clips_resolve(&S.atlas[2], nr_heavy_clips, NR_HEAVY_CLIP_COUNT, slots) || !resolve_visuals()) {
+  if (!nr_clips_resolve(&S.atlas[CH_BRAWLER], nr_hero_clips, NR_HERO_CLIP_COUNT, slots) || !nr_clips_resolve(&S.atlas[CH_GRUNT], nr_grunt_clips, NR_GRUNT_CLIP_COUNT, slots) ||
+      !nr_clips_resolve(&S.atlas[CH_HEAVY], nr_heavy_clips, NR_HEAVY_CLIP_COUNT, slots) || !nr_clips_resolve(&S.atlas[CH_BLADE], nr_blade_clips, NR_BLADE_CLIP_COUNT, slots) || !resolve_visuals()) {
     cw_error("nr: a character's clips do not match its atlas");
     return;
   }
-  S.view = (nr_view){ ((float)SCENE_W / PPU) * 0.5f, S.view_dist, cw_cos(S.pitch), CAMERA_ALLOWANCE };
+  S.view = (nr_view){ ((float)SCENE_W / PPU) * 0.5f, S.view_dist, cw_cos(S.pitch), CAMERA_ALLOWANCE, BLADE_ALLOWANCE };
 #if NR_UI
   ui_init();
   init_audio();

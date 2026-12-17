@@ -4,6 +4,17 @@ atlases/hero.png
 atlases/hero-n.png
 atlases/hero.json
 atlases/hero-p2.png
+atlases/hero-p2.json
+atlases/blade-glow.png
+atlases/blade-n.png
+atlases/blade-p2.1.png
+atlases/blade-p2.png
+atlases/blade-p2.json
+atlases/blade.1-glow.png
+atlases/blade.1-n.png
+atlases/blade.1.png
+atlases/blade.json
+atlases/blade.png
 atlases/grunt.png
 atlases/grunt-n.png
 atlases/grunt.json

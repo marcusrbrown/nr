@@ -18,6 +18,7 @@ Exit codes: 0 ok, 1 uncaught exception, 12 input error.
 from __future__ import annotations
 
 import json
+import math
 import sys
 import traceback
 from pathlib import Path
@@ -79,6 +80,49 @@ def action_record(action: bpy.types.Action, fps: float) -> dict:
     }
 
 
+SWORD_PREFIX = "Sword_"
+FINGERS = ("index", "middle", "ring", "pinky")
+SWORD_SAMPLES = 9
+
+
+def finger_curl(pose_bones, side: str) -> float:
+    """Mean over the four fingers of the bend at the second and third joint, in degrees (0 is a straight finger)."""
+    total = 0.0
+    for finger in FINGERS:
+        p = [pose_bones[f"{finger}_0{i}_{side}"] for i in (1, 2, 3)]
+        a = (p[1].head - p[0].head).normalized()
+        b = (p[2].head - p[1].head).normalized()
+        c = (p[2].tail - p[2].head).normalized()
+        total += math.degrees(a.angle(b)) + math.degrees(b.angle(c))
+    return total / len(FINGERS)
+
+
+def sword_hand_records(armature, actions) -> list[dict]:
+    """For each Sword_* action: both hands' mean finger bend and widest distance from the pelvis, over SWORD_SAMPLES
+    frames. A hand that holds a sword keeps its fingers in the closed grip; the free hand is posed open."""
+    out = []
+    ad = armature.animation_data or armature.animation_data_create()
+    for action in actions:
+        if not action.name.startswith(SWORD_PREFIX):
+            continue
+        ad.action = action
+        if hasattr(ad, "action_slot") and getattr(action, "slots", None):
+            ad.action_slot = action.slots[0]
+        start, end = action.frame_range
+        rec = {"action": action.name, "samples": SWORD_SAMPLES}
+        for side in ("l", "r"):
+            curls, reach = [], 0.0
+            for i in range(SWORD_SAMPLES):
+                bpy.context.scene.frame_set(int(round(start + (end - start) * i / (SWORD_SAMPLES - 1))))
+                bpy.context.view_layer.update()
+                pb = armature.pose.bones
+                curls.append(finger_curl(pb, side))
+                reach = max(reach, (pb[f"hand_{side}"].head - pb["pelvis"].head).length)
+            rec[f"hand_{side}"] = {"fingerBendDeg": round(sum(curls) / len(curls), 1), "maxReach": round(reach, 3)}
+        out.append(rec)
+    return out
+
+
 def audit_file(path: Path, kit_id: str, rel: str) -> dict:
     reset_scene()
     import_gltf(path)
@@ -101,6 +145,10 @@ def audit_file(path: Path, kit_id: str, rel: str) -> dict:
         "meshes": [{"object": m.name, "vertices": len(m.data.vertices), "materials": [s.material.name for s in m.material_slots if s.material]} for m in meshes],
         "actions": sorted((action_record(a, fps) for a in bpy.data.actions), key=lambda r: r["name"]),
     }
+    if armatures and not rel.endswith(ROOT_MOTION_SUFFIX):
+        sword = sword_hand_records(armatures[0], sorted(bpy.data.actions, key=lambda a: a.name))
+        if sword:
+            record["swordHand"] = sword
     return record
 
 
@@ -130,7 +178,64 @@ def describe(index: dict, names: list[str]) -> str:
     return ", ".join(parts)
 
 
-def render_markdown(data: dict, manifest: dict, targets: dict) -> str:
+def sword_hand_section(files: list[dict]) -> list[str]:
+    rows = [(f, r) for f in files for r in f.get("swordHand", [])]
+    if not rows:
+        return []
+    lines = [
+        "## Sword hand",
+        "",
+        "Measured on every `Sword_*` action (9 frames each): the mean bend of the four fingers (0 is a straight finger; the library's default hand is a closed fist, about 154) and the widest distance of the hand from the pelvis, in metres. A hand that holds the sword keeps its fingers in the closed grip; the free hand is posed open.",
+        "",
+        "| Action | File | hand_l bend | hand_r bend | hand_l reach | hand_r reach |",
+        "| --- | --- | ---: | ---: | ---: | ---: |",
+    ]
+    for f, r in rows:
+        lines.append(f"| `{r['action']}` | {f['path']} | {r['hand_l']['fingerBendDeg']:g} | {r['hand_r']['fingerBendDeg']:g} | {r['hand_l']['maxReach']:.3f} | {r['hand_r']['maxReach']:.3f} |")
+    closed_r = all(r["hand_r"]["fingerBendDeg"] > r["hand_l"]["fingerBendDeg"] for _, r in rows)
+    closed_l = all(r["hand_l"]["fingerBendDeg"] > r["hand_r"]["fingerBendDeg"] for _, r in rows)
+    grip = "hand_r" if closed_r else "hand_l" if closed_l else None
+    lines.append("")
+    if grip:
+        free = "hand_l" if grip == "hand_r" else "hand_r"
+        farther = sum(1 for _, r in rows if r[grip]["maxReach"] > r[free]["maxReach"])
+        lines.append(f"**The sword hand is `{grip}`**: its fingers stay closed in all {len(rows)} sword actions while `{free}` is posed open, and `{grip}` reaches further from the pelvis in {farther} of them. The blade attachment of `tools/render/profiles/blade.json` is skinned to `{grip}`.")
+    else:
+        lines.append("**No single hand holds the sword in every action**; the attachment hand needs the owner's decision.")
+    lines.append("")
+    return lines
+
+
+def page_budget_section(who: str, spec: dict, base: Path) -> list[str]:
+    profile = json.loads((base / spec["profile"]).read_text())
+    recipe = json.loads((base / spec["recipe"]).read_text())
+    cw, ch = recipe["cell"]["width"], recipe["cell"]["height"]
+    page = recipe.get("atlas", {}).get("pageSize", 2048)
+    cols, rows = page // cw, page // ch
+    per_page = cols * rows
+    clips = [(n, c) for n, c in profile["clips"].items() if c.get("ready")]
+    total = sum(c["proposal"]["frames"] for _, c in clips)
+    pages = -(-total // per_page)
+    lines = [
+        f"## Page budget: {who}",
+        "",
+        f"The planned set of `{spec['profile']}` ({len(clips)} clips) at the cell of `{spec['recipe']}`: {cw}x{ch} texels, so a {page}x{page} page holds {cols} x {rows} = {per_page} frames.",
+        "",
+        "| Clip | Frames | ms a frame | Loop |",
+        "| --- | ---: | ---: | --- |",
+    ]
+    for n, c in clips:
+        lines.append(f"| {n} | {c['proposal']['frames']} | {c['proposal']['ms']} | {'yes' if c['loop'] else 'no'} |")
+    mib = cw * ch * 4 / 1048576
+    lines += [
+        "",
+        f"{total} frames. **{'Fits one page.' if pages == 1 else f'Does not fit one page: {pages} pages ({per_page} + {total - per_page * (pages - 1)} frames).'}** Decoded RGBA is {mib:.3f} MiB a frame, {total * mib:.2f} MiB a sheet (colour, normal, the second player's colour and the glow mask are four sheets of this size: {4 * total * mib:.2f} MiB).",
+        "",
+    ]
+    return lines
+
+
+def render_markdown(data: dict, manifest: dict, targets: dict, targets_dir: Path) -> str:
     files = data["files"]
     index = action_index(files)
     armature_files = [f for f in files if f["armatures"]]
@@ -185,6 +290,10 @@ def render_markdown(data: dict, manifest: dict, targets: dict) -> str:
         counts = {k: sum(1 for r in rows if r["status"] == k) for k in STATUS_LABEL}
         lines += ["", f"{counts['exact']} exact, {counts['substitute']} usable substitute, {counts['gap']} gap of {len(rows)}.", ""]
 
+    lines += sword_hand_section(files)
+    for who, spec in targets.get("pageBudget", {}).items():
+        lines += page_budget_section(who, spec, targets_dir)
+
     for f in files:
         if not f["actions"]:
             continue
@@ -227,7 +336,7 @@ def main() -> int:
 
     data = {"schemaVersion": 1, "blender": bpy.app.version_string.split()[0], "files": files}
     try:
-        markdown = render_markdown(data, manifest, targets)
+        markdown = render_markdown(data, manifest, targets, opts["targets"].parent)
     except InputError as e:
         print(f"AUDIT input error: {e}", flush=True)
         return EXIT_INPUT

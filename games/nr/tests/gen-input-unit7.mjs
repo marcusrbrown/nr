@@ -1,12 +1,12 @@
 // Writes the Unit 7 scripts next to this file:
 //
 //   input-2p-full.json         title -> four waves -> clear, both pads: the buttons the bot plays on `nr_botfull` (it joins,
-//                              begins, fights, picks the dash with player 2 and presses back at the clear screen)
+//                              begins, fights, picks the dash with player 2 and clears the arena)
 //   input-upgrade.json         AE2: two players reach the upgrade pause; a pick during the grace period and a start press from a
 //                              player that is in change nothing; player 2 picks the dash; both specials are dash
 //   input-upgrade-tie.json     the same pause with both players picking on one frame (left against right): the lower port wins
 //   input-upgrade-join.json    player 1 alone reaches the pause; pad 2 joins during it, then player 1 picks: the joiner has the pick
-//   input-join-mid.json        AE3: player 1 alone is fighting wave 1; pad 2 presses start (joins at the camera's edge), presses
+//   input-join-mid.json        AE3: player 1 alone is fighting wave 1; pad 2 presses start and confirms at the camera edge, presses
 //                              start again (nothing), and player 1 presses start (nothing)
 //
 //   node games/nr/tests/gen-input-unit7.mjs            write the files
@@ -15,13 +15,15 @@
 // The fights up to the pause (or the whole of the join script) are the bots' own logs, so the scripts are what a pad would
 // do; the menu presses after the pause are written here, relative to the tick the pause began (read from the bot's own
 // run), so every script keeps the same relation to it if the fight changes.
-import { readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { botRows, scriptText } from './gen-input-waves.mjs';
 
 const DIR = dirname(fileURLToPath(import.meta.url));
 const PH_UPGRADE = 2, EV_PHASE = 26;
+const FULL_N = 2000;
+const BOT_CONFIRM_DELAY = +readFileSync(join(DIR, '../main.c'), 'utf8').match(/^#define BOT_CONFIRM_DELAY (\d+)/m)[1];
 process.env.CW_TEST_GPU ||= 'desktop';
 
 /** the tick the simulation entered `phase`, from the event log of a bot run */
@@ -46,8 +48,9 @@ function compose(botRows_, cut, hand, p1From) {
 }
 
 export function generate() {
+  mkdirSync(resolve(DIR, '../../../out/unit7/input'), { recursive: true });
   const files = {};
-  const full = botRows('nr_botfull', 2300);
+  const full = botRows('nr_botfull', FULL_N);
   files['input-2p-full.json'] = scriptText(full.rows);
   const T = phaseTick(full.st, PH_UPGRADE);
   const press = (frame, who, ...buttons) => [{ frame, [who]: buttons }, { frame: frame + 2, [who]: [] }];
@@ -64,17 +67,19 @@ export function generate() {
     { frame: T + 40, p0: ['left'], p1: ['right'] }, { frame: T + 42, p0: [], p1: [] },
     ...press(T + 100, 'p0', 'north'), ...press(T + 140, 'p1', 'north'), { frame: T + 260, p0: [], p1: [] },
   ], 0));
-  // player 1 alone; pad 2 appears at T+20 and presses start; player 1 picks the dash at T+60; the joiner uses its special at T+100
+  // player 1 alone; pad 2 presses start at T+20 and confirms; player 1 picks the dash at T+60; the joiner uses its special at T+100
   const solo = botRows('nr_botsolo', 1500);
   const TS = phaseTick(solo.st, PH_UPGRADE);
   files['input-upgrade-join.json'] = scriptText(compose(solo.rows, TS, [
     { frame: TS + 1, p0: [], p1: [] },
-    ...press(TS + 20, 'p1', 'start'), ...press(TS + 60, 'p0', 'right'), ...press(TS + 100, 'p1', 'north'), { frame: TS + 220, p0: [], p1: [] },
+    ...press(TS + 20, 'p1', 'start'), ...press(TS + 20 + BOT_CONFIRM_DELAY, 'p1', 'west'),
+    ...press(TS + 60, 'p0', 'right'), ...press(TS + 100, 'p1', 'north'), { frame: TS + 220, p0: [], p1: [] },
   ], TS + 20));
   // AE3: player 1 alone; pad 2 joins at J while wave 1 is on the street; a second start from it and one from player 1 do nothing
   const J = 200;
   files['input-join-mid.json'] = scriptText(compose(solo.rows, 800, [
-    ...press(J, 'p1', 'start'), ...press(J + 60, 'p1', 'start'), ...press(J + 80, 'p0', 'start'),
+    ...press(J, 'p1', 'start'), ...press(J + BOT_CONFIRM_DELAY, 'p1', 'west'),
+    ...press(J + 60, 'p1', 'start'), ...press(J + 80, 'p0', 'start'),
   ], J));
   return files;
 }

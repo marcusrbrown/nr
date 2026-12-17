@@ -80,6 +80,47 @@ Actions used by the enemies, by file: `UAL1_Standard.glb` for `Idle_Loop`, `Walk
 Hair for the grunt: `Hair_Long.gltf`, `.bin` (`27e2c63e8f98...`, full digests in `kits.json`). Colours, proportions and
 attachments are the profiles', drafted by the implementing agent and open to the owner's tuning.
 
+## atlases/blade.png, blade-n.png, blade-glow.png, blade.json (+ blade.1.png, blade.1-n.png, blade.1-glow.png when the set spans two pages)
+
+The blade fighter's atlas: rendered by `tools/render/render-all.sh blade` from `tools/render/recipes/blade.json` and
+`tools/render/profiles/blade.json` under Blender 4.5.15 (build `5afeabba6097`, `scripts/deps.lock`), installed with
+`INSTALL=games/nr/assets/atlases INSTALL_SKIP=blade-p2-n.png`. The manifest `blade.json` records the recipe, profile and per-frame
+payload hashes. This is player 1's colour sheet (accents `#ff2bd6`), her normal sheet, and the glow mask (`render.glow`): white on the blade,
+black on every other opaque texel, alpha the colour sheet's, rects identical to the colour sheet's. The mask is accent-neutral, so the second
+player has none of its own.
+
+| Input | sha256 |
+| --- | --- |
+| `tools/render/recipes/blade.json` | `6e1f0276ef7fc5fa7ec1a749de26d1deb6fd9a260a76c495d1f9caa38ebf816d` |
+| `tools/render/profiles/blade.json` | `79b84b564143ebb75ab2fe2e3ab6e6afd87e270e6bbbc0d8ea05ac9cad4f9624` |
+| `atlases/blade-glow.png` | `578c49a5b13e0e2fa5b84ad19ce7f8827a71ab0ca50760f94927a6c8b40e4ff7` |
+| `atlases/blade-n.png` | `a2581c2da258eb633fdbcc1d005b97e1e7dbcfe4275b4e1e525686a11a685ded` |
+| `atlases/blade.1-glow.png` | `52b3f7744b9636d9dedd1699b7acfef779bcf0218ab25633acf94a82013a2aa0` |
+| `atlases/blade.1-n.png` | `83f23938c13a1f9c25dc7d535ce2b8bb10c9efbc71007975714a02a7e10d0631` |
+| `atlases/blade.1.png` | `017ba9520bf8c49a1124987b6097292d9e7a6734c02a53da896a97f5e7c1f7a3` |
+| `atlases/blade.json` | `bd4745240019530240d81ce0516956695dc42ea3d0987d6674a61a3692136f6a` |
+| `atlases/blade.png` | `de1064d8963efba9cfdda6cf8f057b123fa670dcd8a7c82add5794e8e31d15e0` |
+
+Clips: all 15 clips (idle, walk, run, hit1, hit2, hit3, jump, hurt, knockdown, getup, dash, guard, guard_hit, special_knockback, special_dash), 113 frames. 272x216 cells, 1904x1944 and 1904x1728 pages. The body is the Universal
+Base Characters `Superhero_Female_FullBody` with `Hair_Buns` and `Eyebrows_Female` (the head-bone variant, the one the male hair uses);
+the neon retexture, the hip skirt, bracer, pauldron and knee guards are the profile's, drafted by the implementing agent and open to the
+owner's tuning. The sword is generated, not from a kit: a hilt, pommel, guard, blade and tip, five primitives skinned to `hand_r`, the hand
+that holds it in the kit's `Sword_*` actions (`docs/evidence/combat-slice/clip-audit.md`, "Sword hand"), so it is in her hand in every clip.
+
+## atlases/blade-p2.png, blade-p2.json (+ blade-p2.1.png)
+
+Player 2's colour sheet: `tools/render/render-all.sh blade-p2` from `tools/render/recipes/blade-p2.json`, which pins the same profile and
+overrides `hair`, `trim` and `glove` with the HUD's cyan (`#1fe8ff`) and the blade with `#c4f6ff` (`model.paletteOverride`), installed with
+`INSTALL_SKIP=blade-p2-n.png`. The frames, clips, pivots, alpha and the normal sheet are the blade atlas's (`tools/render/tests/blade-profile.mjs`
+compares every texel); the game loads this colour sheet over `blade-n.png`.
+
+| Input | sha256 |
+| --- | --- |
+| `tools/render/recipes/blade-p2.json` | `42a871104f3429c97e5da19c586dfc78e6c1891a1ebcb6525d23f227da4973e8` |
+| `atlases/blade-p2.1.png` | `e455a53410dabf3e36a40bb1907f41ebe5d01c764c8e0c16934b9f886a244da8` |
+| `atlases/blade-p2.json` | `d5960b082246c22fbc2e0455d99aa3bb78a3eb8ccb88f2e3680fb1f047694134` |
+| `atlases/blade-p2.png` | `e794902391c852b4d17707569fbd6d55b46b685dfb6b098c978894322a4de940` |
+
 ## Kits
 
 Models and animation by Quaternius, CC0 1.0 Universal (public domain dedication,
@@ -91,6 +132,9 @@ and any file whose sha256 differs from `tools/render/kits.json`. The rendered sp
 | --- | --- | --- | --- |
 | Universal Base Characters [Standard] | https://quaternius.com/packs/universalbasecharacters.html (download: https://quaternius.itch.io/universal-base-characters) | `Superhero_Male_FullBody.gltf`, `.bin` | `e7fcea214ecf...` (gltf), `459003f97458...` (bin); full digests in `kits.json` |
 | | | `Hair_SimpleParted.gltf`, `.bin` | `fe0f354d7f95...`, `ecd7c81959f3...` |
+| | | `Superhero_Female_FullBody.gltf`, `.bin` (the blade fighter's body) | `adedf28000a0...`, `3a8220a485b3...` |
+| | | `Hair_Buns.gltf`, `.bin` | `cbdd6f509ec8...`, `811606cc84f0...` |
+| | | `Eyebrows_Female.gltf`, `.bin` | `ec294eb3dbe1...`, `7a450832ca27...` |
 | | | licence `License_Standard.txt` | `0f4beaf0fe360a7732e58bbe3dbf60a2422367fbea60cb9ea4add968f383268e` |
 | Universal Animation Library [Standard] | https://quaternius.com/packs/universalanimationlibrary.html (download: https://quaternius.itch.io/universal-animation-library) | `UAL1_Standard.glb` | `69591853d817...`; full digest in `kits.json` |
 | | | licence `License.txt` | `6d01f55c6e4c49a2c9963e147e561945ae2c83958c8ca667d90a6bffdbfac061` |

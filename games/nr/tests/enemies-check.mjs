@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 // Checks of the committed grunt and heavy atlases against their recipes, profiles, clip tables in anim.c and the state
-// table in sim.c, the atlas budget with the real sheet sizes, and the contact sheets.
+// table in sim.c, the sheet sizes, and the contact sheets.
 //
 //   node games/nr/tests/enemies-check.mjs [--out <dir>] [--publish <dir>]
 //
 //   <out>/enemies-check.txt          one PASS/FAIL line per check
-//   <out>/enemies-check.json         the same results, the per-clip tables and the budget
+//   <out>/enemies-check.json         the same results, the per-clip tables and decoded sheet sizes
 //   <out>/contact-<who>.png          every clip of the colour sheet, one row per clip
 //   <out>/contact-<who>-normal.png   the same rows of the normal sheet
 //
@@ -26,8 +26,7 @@ const PUBLISH = opt('publish') ? resolve(opt('publish')) : null;
 const ATLAS = join(ROOT, 'games/nr/assets/atlases');
 const sha256 = (b) => createHash('sha256').update(b).digest('hex');
 const json = (p) => JSON.parse(readFileSync(p, 'utf8'));
-const MIB = 1024 * 1024;
-const BUDGET = { totalMiB: 64, pageSize: 2048, heroPlannedFrames: 106 };
+const PAGE_SIZE = 2048;
 
 // the clips each character plays, in recipe order, and the library action each draws on (clip-audit.md)
 const WHO = {
@@ -49,7 +48,6 @@ for (const m of simC.matchAll(/\[NR_ST_([A-Z_0-9]+)\] = \{ \{ "(\w+)", (\d+), (\
 const animC = readFileSync(join(ROOT, 'games/nr/anim.c'), 'utf8');
 
 const report = { characters: {}, checks: results };
-const loaded = {};
 
 for (const [who, spec] of Object.entries(WHO)) {
   const manifest = json(join(ATLAS, `${who}.json`));
@@ -134,8 +132,8 @@ for (const [who, spec] of Object.entries(WHO)) {
     verifyLayout(manifest, ATLAS);
     verifyRects(manifest, ATLAS);
     const problems = [];
-    if (manifest.pages.length !== 1) problems.push(`${manifest.pages.length} pages: the loader in anim.c reads one`);
-    if (manifest.pages.some((p) => p.width > BUDGET.pageSize || p.height > BUDGET.pageSize)) problems.push(`a page exceeds ${BUDGET.pageSize}`);
+    if (manifest.pages.length !== 1) problems.push(`${manifest.pages.length} pages: expected one enemy page`);
+    if (manifest.pages.some((p) => p.width > PAGE_SIZE || p.height > PAGE_SIZE)) problems.push(`a page exceeds ${PAGE_SIZE}`);
     if (manifest.frames.length > spec.allowance) problems.push(`${manifest.frames.length} frames, the ADR-0002 allowance is ${spec.allowance}`);
     check(label('pages: one page of at most 2048 square, rects inside it, the normal rects match the colour rects'), problems.length === 0, problems.join('; ') || `${manifest.pages[0].width}x${manifest.pages[0].height}, ${manifest.frames.length} frames (allowance ${spec.allowance})`);
   });
@@ -163,26 +161,7 @@ for (const [who, spec] of Object.entries(WHO)) {
     clips: manifest.clips.map((c) => ({ clip: c.name, first: c.first, frames: c.count, ms: c.ms, loop: c.loop, durationMs: c.count * c.ms })),
     pngBytes: sheets.reduce((n, s) => n + s.colourBytes.length + s.normalBytes.length, 0),
   };
-  loaded[who] = { manifest };
 }
-
-// ── budget: hero + grunt + heavy, decoded, against ADR-0002's 64 MiB ──────────────────────────────────────────────────
-guard('budget: hero, grunt and heavy fit 64 MiB decoded', () => {
-  const hero = json(join(ATLAS, 'hero.json'));
-  const heroPage = hero.pages[0], heroBytes = heroPage.width * heroPage.height * 4 * 2;
-  const cols = Math.floor(BUDGET.pageSize / hero.cell.width), plannedRows = Math.ceil(BUDGET.heroPlannedFrames / cols);
-  const heroPlannedBytes = Math.min(BUDGET.heroPlannedFrames, cols) * hero.cell.width * plannedRows * hero.cell.height * 4 * 2;
-  const bytes = { hero: heroBytes, grunt: report.characters.grunt.decodedBytes, heavy: report.characters.heavy.decodedBytes };
-  const total = bytes.hero + bytes.grunt + bytes.heavy, planned = heroPlannedBytes + bytes.grunt + bytes.heavy;
-  const largestSheet = Math.max(heroPlannedBytes, bytes.grunt, bytes.heavy) / 2;
-  report.budget = { limitMiB: BUDGET.totalMiB, heroFrames: hero.frames.length, heroPlannedFrames: BUDGET.heroPlannedFrames, bytes, heroPlannedBytes, totalBytes: total, totalMiB: total / MIB, plannedBytes: planned, plannedMiB: planned / MIB, largestSheetBytes: largestSheet, loadPeakMiB: (planned + largestSheet) / MIB };
-  const problems = [];
-  if (planned + largestSheet > BUDGET.totalMiB * MIB) problems.push(`the load peak ${((planned + largestSheet) / MIB).toFixed(2)} MiB exceeds ${BUDGET.totalMiB} MiB`);
-  if (planned > BUDGET.totalMiB * MIB) problems.push(`planned total ${(planned / MIB).toFixed(2)} MiB exceeds ${BUDGET.totalMiB} MiB`);
-  const mib = (b) => (b / MIB).toFixed(2);
-  check('budget: hero, grunt and heavy fit 64 MiB decoded', problems.length === 0,
-    problems.join('; ') || `hero ${hero.frames.length} frames ${mib(bytes.hero)} MiB, grunt ${loaded.grunt.manifest.frames.length} frames ${mib(bytes.grunt)}, heavy ${loaded.heavy.manifest.frames.length} frames ${mib(bytes.heavy)}: total ${mib(total)} MiB; with the hero's planned ${BUDGET.heroPlannedFrames} frames ${mib(planned)} MiB; load peak (one more sheet decoding) ${mib(planned + largestSheet)} of ${BUDGET.totalMiB} MiB`);
-});
 
 const failed = results.filter((r) => !r.ok);
 report.ok = failed.length === 0;

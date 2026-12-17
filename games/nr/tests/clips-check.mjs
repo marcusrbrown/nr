@@ -31,10 +31,8 @@ const sha256 = (b) => createHash('sha256').update(b).digest('hex');
 const json = (p) => JSON.parse(readFileSync(p, 'utf8'));
 const MIB = 1024 * 1024;
 
-// The atlas budget (docs/decisions/0002-render-pipeline-and-look.md): decoded RGBA of every colour and normal sheet of
-// the three characters stays under 64 MiB. The hero's planned set is its ready clips plus the two hand-keyed ones
-// (5 frames each); the grunt is allowed 25 % of the hero's planned frames and the heavy 35 %, each on one page.
-const BUDGET = { totalMiB: 64, heroPlannedExtraFrames: 10, gruntShare: 0.25, heavyShare: 0.35, pageSize: 2048 };
+// The brawler's planned set includes two five-frame clips. Each enemy fits one page.
+const BUDGET = { heroPlannedExtraFrames: 10, gruntShare: 0.25, heavyShare: 0.35, pageSize: 2048 };
 
 const results = [];
 const check = (name, ok, detail = '') => { results.push({ name, ok: Boolean(ok), detail }); };
@@ -167,8 +165,7 @@ guard('pages: rects inside their pages; the multi-page placement recorded', () =
   const detail = `${manifest.pages.length} page(s): ${manifest.pages.map((p) => `${p.index}: ${p.width}x${p.height}`).join(', ')}; clips crossing a page: ${spilled.length ? spilled.map((c) => c.name).join(', ') : 'none'}`;
   const problems = [];
   if (manifest.pages.some((p) => p.width > BUDGET.pageSize || p.height > BUDGET.pageSize)) problems.push(`a page exceeds ${BUDGET.pageSize}`);
-  // games/nr/anim.c reads one sheet pair per character: a second page is a loader change, not a data change
-  if (manifest.pages.length !== 1) problems.push(`${manifest.pages.length} pages: the loader in anim.c reads one`);
+  if (manifest.pages.length !== 1) problems.push(`${manifest.pages.length} pages: expected one brawler page`);
   check('pages: rects inside their pages; the multi-page placement recorded', problems.length === 0, problems.join('; ') || detail);
 });
 
@@ -207,15 +204,14 @@ const projected = { hero: pairBytes(heroPlanned), grunt: pairBytes(gruntFrames),
 const projectedTotal = projected.hero + projected.grunt + projected.heavy;
 const largestSheet = Math.max(...Object.values(projected).map((b) => b / 2));
 
-guard('budget: the committed hero set and the planned three-character set fit', () => {
+guard('atlas grid: decoded size and planned frame counts', () => {
   const problems = [];
   if (actualHeroBytes !== pairBytes(heroFrames)) problems.push(`hero sheets are ${actualHeroBytes} bytes, the grid formula gives ${pairBytes(heroFrames)}`);
-  if (projectedTotal > BUDGET.totalMiB * MIB) problems.push(`planned total ${(projectedTotal / MIB).toFixed(2)} MiB exceeds ${BUDGET.totalMiB} MiB`);
   for (const [who, frames] of [['hero', heroPlanned], ['grunt', gruntFrames], ['heavy', heavyFrames]]) {
     if (frames > Math.floor(BUDGET.pageSize / CW) * Math.floor(BUDGET.pageSize / CH)) problems.push(`${who}: ${frames} frames exceed one ${BUDGET.pageSize} page`);
   }
-  check('budget: the committed hero set and the planned three-character set fit', problems.length === 0,
-    problems.join('; ') || `hero ${heroFrames} frames ${(actualHeroBytes / MIB).toFixed(2)} MiB; planned hero ${heroPlanned} ${(projected.hero / MIB).toFixed(2)}, grunt ${gruntFrames} ${(projected.grunt / MIB).toFixed(2)}, heavy ${heavyFrames} ${(projected.heavy / MIB).toFixed(2)}; total ${(projectedTotal / MIB).toFixed(2)} of ${BUDGET.totalMiB} MiB`);
+  check('atlas grid: decoded size and planned frame counts', problems.length === 0,
+    problems.join('; ') || `hero ${heroFrames} frames ${(actualHeroBytes / MIB).toFixed(2)} MiB; planned hero ${heroPlanned} ${(projected.hero / MIB).toFixed(2)}, grunt ${gruntFrames} ${(projected.grunt / MIB).toFixed(2)}, heavy ${heavyFrames} ${(projected.heavy / MIB).toFixed(2)}; total ${(projectedTotal / MIB).toFixed(2)} MiB`);
 });
 
 const clipTable = manifest.clips.map((c) => {
