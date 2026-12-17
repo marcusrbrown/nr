@@ -24,9 +24,10 @@ For a visual pass:
 - [ ] Chain three attacks at the edge of reach. Compare each damage reaction with the visible swing.
 - [ ] Join during a fight. Disconnect P2 and reconnect on the same port. Check that P2 keeps the locked hero.
 
-Two limits matter during play. The game tracks player ports, not physical controllers. Port 3 cannot take P2's hero, but any device assigned to port 2 resumes it.
-In `nr_blade` on `input-blade.json`, the second hit reduces actor 5's HP from 98 to 97 at tick 209.
-The nearest edge of its hurtbox is 1.07 units beyond the blade fighter's silhouette at that tick.
+The game tracks player ports, not physical controllers. Port 3 cannot take P2's hero, but any device assigned to port 2 resumes it.
+
+The coloured arc shows the reach of each strike during its active ticks. At tick 209 in `input-blade.json`, the second strike reduces actor 5's HP from 98 to 97.
+`slash-check.mjs` samples the arc near the front of the hit box and checks both facings. It also checks that the arc disappears after the strike.
 
 ## Reproduce
 
@@ -37,6 +38,8 @@ export CW_PROJECT_ROOT="$PWD" CW_TEST_GPU=desktop CW_CHROMIUM_ARGS=--use-angle=m
 TARGETS='native cart cart-wgpu' scripts/build.sh
 node games/nr/tests/ui-check.mjs --out out/blade/ui
 node games/nr/tests/glow-check.mjs
+node games/nr/tests/slash-check.mjs
+node games/nr/tests/sim-check.mjs
 node games/nr/tests/programs-controls.mjs --out out/blade/programs
 node games/nr/tests/romdev-unit8.mjs --out out/blade/dual
 CW_TEST_GPU=software CW_WGPU_ADAPTER=apple node deps/cartwheel-engine/tests/gate.mjs \
@@ -73,8 +76,8 @@ This measures a lower bound on memory touched, not peak usage.
 
 | Backend | Filled pages | Filled MiB | Allocated MiB |
 | --- | ---: | ---: | ---: |
-| GL | 34,551 | 134.96 | 185.81 |
-| WebGPU | 34,618 | 135.23 | 186.50 |
+| GL | 34,562 | 135.01 | 185.88 |
+| WebGPU | 34,668 | 135.42 | 186.63 |
 
 ```sh
 node games/nr/tests/hero-variant-check.mjs --out out/blade/atlas

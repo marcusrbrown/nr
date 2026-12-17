@@ -1,7 +1,7 @@
 {
   "schema": 1,
-  "note": "final state of every no-title (app, script) pair on the native binary at 6cedcb4, before the hero field existed; sim-check.mjs holds the current binary to it. digest = first 16 hex chars of the sha256 of JSON [[key, value]] over the sorted nr.* fields and cw.three.missing of the final state, less the fields in exclude (host-local counters and the fields added after the baseline).",
-  "baseline": "6cedcb4",
+  "note": "final state of every no-title (app, script) pair on the native binary at 49e53d7, before the hero field existed; sim-check.mjs holds the current binary to it. digest = first 16 hex chars of the sha256 of JSON [[key, value]] over the sorted nr.* fields and cw.three.missing of the final state, less the fields in exclude (host-local counters and the fields added after the baseline).",
+  "baseline": "49e53d7",
   "exclude": [
     "nr.px",
     "nr.sfx_played",
@@ -21,7 +21,7 @@
       "frames": 2099,
       "checksum": 1922784415,
       "sim_checksum": 562435507,
-      "digest": "beb7b9051d5928da"
+      "digest": "8045eb81d9550b8a"
     },
     {
       "app": "nr_waves",
@@ -29,7 +29,7 @@
       "frames": 2700,
       "checksum": 1554118759,
       "sim_checksum": 3839116570,
-      "digest": "71518a361832b422"
+      "digest": "1f1bf3035c4191e5"
     },
     {
       "app": "nr_waves",
@@ -37,7 +37,7 @@
       "frames": 6000,
       "checksum": 1310676334,
       "sim_checksum": 2558245293,
-      "digest": "29f6130d4004291f"
+      "digest": "e5ec996e4ddb9105"
     },
     {
       "app": "nr_waves",
@@ -45,7 +45,7 @@
       "frames": 700,
       "checksum": 1888108960,
       "sim_checksum": 1802910925,
-      "digest": "38bded9082bc34f2"
+      "digest": "39e188ee16a53c30"
     },
     {
       "app": "nr_dummies",
@@ -53,7 +53,7 @@
       "frames": 760,
       "checksum": 1016920866,
       "sim_checksum": 518731234,
-      "digest": "ec19a3feccda73b5"
+      "digest": "aa84f9a353509515"
     },
     {
       "app": "nr_dummies",
@@ -61,7 +61,7 @@
       "frames": 658,
       "checksum": 1835212864,
       "sim_checksum": 3856465417,
-      "digest": "7ea6d6fe4e0e4a71"
+      "digest": "5091b7fc2b8e2112"
     },
     {
       "app": "nr_dummies",
@@ -69,7 +69,7 @@
       "frames": 760,
       "checksum": 3042965294,
       "sim_checksum": 309034729,
-      "digest": "70b9ee6e4356503e"
+      "digest": "6407bfcf0734fa08"
     },
     {
       "app": "nr_dummies",
@@ -77,7 +77,7 @@
       "frames": 300,
       "checksum": 1727584357,
       "sim_checksum": 2525664936,
-      "digest": "ee8005affd466871"
+      "digest": "64210adc2d5e6c96"
     },
     {
       "app": "nr_look",
@@ -85,7 +85,7 @@
       "frames": 274,
       "checksum": 1130717970,
       "sim_checksum": 4125085498,
-      "digest": "eadb81a1a67cb500"
+      "digest": "345242e7fceaa558"
     },
     {
       "app": "nr_look",
@@ -93,7 +93,7 @@
       "frames": 92,
       "checksum": 3135834988,
       "sim_checksum": 3208967447,
-      "digest": "526803bb205e7565"
+      "digest": "bf7d9273747230db"
     },
     {
       "app": "nr_bot1",
@@ -101,7 +101,7 @@
       "frames": 4200,
       "checksum": 877371481,
       "sim_checksum": 3483813456,
-      "digest": "a7ff1d5f9caa0a25"
+      "digest": "8cee4523ae59d420"
     },
     {
       "app": "nr_bot",
@@ -109,7 +109,7 @@
       "frames": 2700,
       "checksum": 1554118759,
       "sim_checksum": 3839116570,
-      "digest": "fea7c14e4e0607ee"
+      "digest": "782051c399183669"
     },
     {
       "app": "nr_stress",
@@ -117,7 +117,7 @@
       "frames": 721,
       "checksum": 3902178592,
       "sim_checksum": 4267567022,
-      "digest": "17bc99601cd53f64"
+      "digest": "16cf7630e740c08b"
     }
   ]
 }

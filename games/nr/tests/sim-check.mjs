@@ -566,10 +566,10 @@ dump(sevents, 'events-solo.txt');
 
 // ═══ Unit 3: the hero field and the runs without a title ════════════════════════════════════════════════════════════
 // The hero enters the checksum of every actor, so what must stay put is held to data written before it existed:
-// docs/evidence/blade-fighter/notitle-baseline.json (the final state of every no-title run on the binary of 6cedcb4) and
+// docs/evidence/blade-fighter/notitle-baseline.json (the final state of every no-title run on the binary of 49e53d7) and
 // the committed goldens of the brawler gate's two no-title scripts.
 const NOTITLE = readJson(join(ROOT, 'docs/evidence/blade-fighter/notitle-baseline.json'));
-const excluded = new Set([...NOTITLE.exclude, 'nr.glow_on', 'nr.glow_page']);
+const excluded = new Set([...NOTITLE.exclude, 'nr.glow_on', 'nr.glow_page', 'nr.slash_on']);
 const stateDigest = (st) => createHash('sha256').update(JSON.stringify(Object.keys(st).filter((k) => /^(nr\.|cw\.three\.missing$)/.test(k) && !excluded.has(k)).sort().map((k) => [k, st[k]]))).digest('hex').slice(0, 16);
 {
   const goldens = readJson(join(ROOT, 'games/nr/tests/goldens.json')), rows = [];

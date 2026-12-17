@@ -110,6 +110,15 @@ float nr_state_radius(int32_t state) {
   return state >= 0 && state < NR_ST_COUNT && DEF[state].shape == SHAPE_RADIUS ? DEF[state].x1 : 0.0f;
 }
 
+bool nr_state_box(int32_t state, float *x0, float *x1, float *y0, float *y1) {
+  if (state < 0 || state >= NR_ST_COUNT || DEF[state].shape != SHAPE_BOX) return false;
+  *x0 = DEF[state].x0;
+  *x1 = DEF[state].x1;
+  *y0 = DEF[state].y0;
+  *y1 = DEF[state].y1;
+  return true;
+}
+
 /* The enemies' numbers: how fast they walk along the street and across the lanes, how close they stand, how near they
  * must be to swing (along x and across lanes), the ticks before the next swing and the swing's state. */
 typedef struct {

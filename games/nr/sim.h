@@ -272,5 +272,8 @@ typedef struct { const char *name; int32_t total, startup, active; } nr_state_in
 const nr_state_info *nr_state_info_of(int32_t state);
 /* The radius, on the ground plane, a state hits everything within; 0 for a state that does not hit by radius. */
 float nr_state_radius(int32_t state);
+/* The hit box of a state that hits by box: its reach in front of the actor (x0 .. x1, along its facing) and its height range
+ * above the actor's feet (y0 .. y1); false for a state that does not hit by box. */
+bool nr_state_box(int32_t state, float *x0, float *x1, float *y0, float *y1);
 
 #endif

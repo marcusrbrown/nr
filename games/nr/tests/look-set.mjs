@@ -124,6 +124,7 @@ function blade(p, state, clip, { tick = null, frame = null, grunt = false } = {}
     if (st['nr.phase'] !== PH.FIGHT || st['nr.players'] !== 1) out.push(`phase ${st['nr.phase']} with ${st['nr.players']} players, not the fight with 1`);
     if (st['nr.actor_present'][p] !== 1 || st['nr.actor_present'][1 - p] !== 0) out.push(`present slots ${JSON.stringify(st['nr.actor_present'].slice(0, 2))}, not player ${p} alone`);
     if (st['nr.actor_hero'][p] !== 1 || st['nr.glow_on'][p] !== 1) out.push(`player ${p} holds hero ${st['nr.actor_hero'][p]} with glow ${st['nr.glow_on'][p]}, not the blade with her glow`);
+    if (st['nr.slash_on'][p] !== Number(state === B.HIT2)) out.push(`unexpected strike arc for ${clip}`);
     if (st['nr.actor_state'][p] !== state || (tick !== null && st['nr.actor_state_tick'][p] !== tick)) out.push(`player ${p} is in state ${st['nr.actor_state'][p]} tick ${st['nr.actor_state_tick'][p]}, not ${state}${tick !== null ? ` tick ${tick}` : ''}`);
     if (frame !== null ? f !== frame : f < c.first || f >= c.first + c.count) out.push(`player ${p} draws frame ${f}, not ${frame ?? `one of ${clip} (${c.first}-${c.first + c.count - 1})`}`);
     if (grunt) {
@@ -240,13 +241,13 @@ for (const [name, app, input, frames, what, expect, host = {}] of selected) {
   const problems = expect ? expect(ns, readImage(`${nat}.png`)) : [];
   if (problems.length) { failed++; console.log(`FAIL ${name}: ${problems.join('; ')}`); continue; }
   const isBlade = name.startsWith('blade-');
-  const fields = isBlade ? [...FIELDS, 'nr.glow_on', 'nr.glow_page'] : FIELDS.filter((f) => ns[f] !== undefined);
+  const fields = isBlade ? [...FIELDS, 'nr.glow_on', 'nr.glow_page', 'nr.slash_on'] : FIELDS.filter((f) => ns[f] !== undefined);
   const simStateEqual = fields.every((f) => ns[f] !== undefined && JSON.stringify(ns[f]) === JSON.stringify(cs[f]));
   const fxFields = Object.keys(ns).filter((f) => f.startsWith('nr.fx_')), fxStateEqual = fxFields.every((f) => JSON.stringify(ns[f]) === JSON.stringify(cs[f]));
   const px = pixels(`${nat}.png`, `${cart}.png`);
   copyFileSync(`${nat}.png`, join(OUT, `${name}.png`));
   if (!isBlade) writeFileSync(join(OUT, `${name}.json`), `${JSON.stringify(keep(ns), null, 1)}\n`);
-  const facts = isBlade ? Object.fromEntries(['nr.phase', 'nr.players', 'nr.actor_present', 'nr.actor_hero', 'nr.glow_on', 'nr.actor_kind', 'nr.actor_state', 'nr.actor_state_tick', 'nr.hero_frame', 'nr.light_intensity']
+  const facts = isBlade ? Object.fromEntries(['nr.phase', 'nr.players', 'nr.actor_present', 'nr.actor_hero', 'nr.glow_on', 'nr.slash_on', 'nr.actor_kind', 'nr.actor_state', 'nr.actor_state_tick', 'nr.hero_frame', 'nr.light_intensity']
     .map((k) => [k, Array.isArray(ns[k]) ? ns[k].slice(0, k === 'nr.light_intensity' ? 4 : 6) : ns[k]])) : undefined;
   const row = { name, what, app, input: isBlade ? `the solo script (look-set.mjs SOLO) on pad ${input === SOLO2 ? 2 : 1}` : input, ...(host.exe ? { build: 'arena/lights.json: magenta and cyan intensity 0' } : {}), tick: frames, file: `${name}.png`, facts, nativeMissing: ns['cw.three.missing'], cartMissing: cs['cw.three.missing'], cartVsNative: { ...px, simStateEqual, fieldsCompared: fields.length, fxStateEqual, fxFieldsCompared: fxFields.length } };
   if (!px.identical || !simStateEqual || !fxStateEqual || ns['cw.three.missing'] !== 0 || cs['cw.three.missing'] !== 0) failed++;

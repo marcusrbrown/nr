@@ -54,17 +54,13 @@ byte-identical to `notitle-baseline.json`. A script on `nr`, `nr_botfull` or `nr
 | `input-pick.json` (Unit 3) | `nr` | title-flow |
 | `input-blade.json` (Unit 4) | `nr_blade` (`NR_DUMMIES` + `NR_BLADE_SCENE`) | no-title |
 
-The five committed title-flow scripts predate the pick flow: their Start presses now open a selection that nothing confirms, so they
-never leave the title. They are regenerated from the bots in Unit 7 (`gen-input-unit7.mjs`); until then `ui-check.mjs` runs the scripts
-the generator makes now (written to its `out/` directory) and adds the confirm presses the generator does not know about (the pad-2
-joins of `input-upgrade-join` and `input-join-mid`). Still naming the old files, for Unit 7: `brawler.mjs`, `controls.mjs`,
-`look-set.mjs`, `perf-carts.mjs`, `romdev-look.mjs`, `romdev-unit7.mjs`, `romdev-unit8.mjs`, `title-contrast-check.mjs`,
-`ui-captures.mjs`, `waves-hosts.mjs`, `goldens.json` and `tests/gates.json`.
+`gen-input-unit7.mjs` generates the five title-flow scripts with hero confirmations. `ui-check.mjs` exercises those inputs,
+including both mid-fight joins. `ui-captures.mjs` requires the upgrade screen at tick 640 and the clear screen at tick 1816.
 
 ### No-title proof
 
 `notitle-baseline.json` holds the checksum, the simulation checksum and a digest of the whole `nr.*` state (less host-local counters
-and the fields added since) of 13 no-title (app, script) pairs, recorded on the binary of `6cedcb4` before any change to the
+and the fields added since) of 13 no-title (app, script) pairs, recorded on the binary of `49e53d7` before any change to the
 simulation. `sim-check.mjs` ("no-title runs") runs the same 13 on the current binary: all match, and the waves and combat goldens of
 `goldens.json` (1922784415, 1835212864) reproduce. The control ("hero control") builds `nr_waves` with `-DNR_BLADE_MASK=1`: the same
 script ends on 1523572666 (simulation checksum 355102718) instead of 1922784415 (562435507).

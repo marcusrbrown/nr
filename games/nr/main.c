@@ -282,6 +282,10 @@ static struct {
   t3_material *glow_mat[NR_PLAYERS][NR_MAX_PAGES];
   int32_t glow_on[NR_PLAYERS];   /* the glow plane is shown */
   int32_t glow_page[NR_PLAYERS]; /* the page of the frame it shows */
+  /* Strike reach, drawn only during the active window. */
+  t3_geometry *slash_geom[2];    /* facing right, facing left */
+  t3_mesh *slash_mesh[NR_PLAYERS];
+  int32_t slash_on[NR_PLAYERS];  /* the crescent is shown */
 #endif
   t3_light *light[LIGHTS];
   float pitch, view_dist, view_w, view_h;
@@ -1171,6 +1175,107 @@ static void glow_sync(int p, const t3_mesh *m, int frame, float sp, float cp) {
   g->materials[0] = S.glow_mat[p][at->frame_page[frame]];
   t3_object_set_position(g, m->base.position.x, m->base.position.y + GLOW_OFFSET * sp, m->base.position.z + GLOW_OFFSET * cp);
 }
+
+/* Mirror the two edges of a tapered arc and reverse the winding for left-facing strikes. */
+#define SLASH_SEGMENTS 16
+#define SLASH_FROM 1.57f
+#define SLASH_TO 0.01f
+#define SLASH_BELLY 0.13f /* how far the inner edge sits inside the outer edge, as a share of the radius, at the middle */
+#define SLASH_TAIL 0.6f   /* colour scale on the strike's last active tick; 1 on its first */
+
+static t3_geometry *slash_geometry(bool flip) {
+  float pos[(SLASH_SEGMENTS + 1) * 2 * 3], nor[(SLASH_SEGMENTS + 1) * 2 * 3], uv[(SLASH_SEGMENTS + 1) * 2 * 2];
+  uint16_t idx[SLASH_SEGMENTS * 6];
+  for (int i = 0; i <= SLASH_SEGMENTS; i++) {
+    float s = (float)i / (float)SLASH_SEGMENTS, a = SLASH_FROM + (SLASH_TO - SLASH_FROM) * s, c, n;
+    cw_sincos(a, &n, &c);
+    float inset = 1.0f - SLASH_BELLY * cw_sin(0.5f * TWO_PI * s);
+    for (int k = 0; k < 2; k++) { /* outer, inner */
+      int v = i * 2 + k;
+      float r = k ? inset : 1.0f;
+      pos[v * 3 + 0] = (flip ? -c : c) * r;
+      /* Start at shoulder height and sweep through the full reach. */
+      pos[v * 3 + 1] = n * r * (1.0f - 0.36f * (1.0f - c) * (1.0f - c));
+      pos[v * 3 + 2] = 0.0f;
+      nor[v * 3 + 0] = nor[v * 3 + 1] = 0.0f;
+      nor[v * 3 + 2] = 1.0f;
+      uv[v * 2 + 0] = uv[v * 2 + 1] = 0.5f;
+    }
+  }
+  for (int i = 0; i < SLASH_SEGMENTS; i++) {
+    uint16_t o0 = (uint16_t)(i * 2), i0 = o0 + 1, o1 = o0 + 2, i1 = o0 + 3;
+    uint16_t *t = &idx[i * 6];
+    if (flip) { /* mirrored: the other winding */
+      t[0] = o0, t[1] = o1, t[2] = i0, t[3] = i0, t[4] = o1, t[5] = i1;
+    } else {
+      t[0] = o0, t[1] = i0, t[2] = o1, t[3] = i0, t[4] = i1, t[5] = o1;
+    }
+  }
+  t3_geometry *g = t3_geometry_new();
+  t3_attribute *a = t3_attribute_new(T3_FLOAT32, pos, (SLASH_SEGMENTS + 1) * 2, 3);
+  t3_geometry_set_attribute(g, T3_ATTR_POSITION, a);
+  t3_release(a);
+  a = t3_attribute_new(T3_FLOAT32, nor, (SLASH_SEGMENTS + 1) * 2, 3);
+  t3_geometry_set_attribute(g, T3_ATTR_NORMAL, a);
+  t3_release(a);
+  a = t3_attribute_new(T3_FLOAT32, uv, (SLASH_SEGMENTS + 1) * 2, 2);
+  t3_geometry_set_attribute(g, T3_ATTR_UV, a);
+  t3_release(a);
+  a = t3_attribute_new(T3_UINT16, idx, SLASH_SEGMENTS * 6, 1);
+  t3_geometry_set_index(g, a);
+  t3_release(a);
+  t3_geometry_compute_bounding_sphere(g);
+  return g;
+}
+
+static void slash_build(void) {
+  static const uint8_t white[4] = { 255, 255, 255, 255 };
+  t3_texture *tex = t3_texture_new(1, 1, white);
+  tex->mag_filter = tex->min_filter = T3_NEAREST;
+  tex->generate_mipmaps = false;
+  tex->color_space = T3_SRGB_COLOR_SPACE;
+  S.slash_geom[0] = slash_geometry(false);
+  S.slash_geom[1] = slash_geometry(true);
+  for (int p = 0; p < NR_PLAYERS; p++) {
+    t3_material *m = t3_mesh_basic_material_new(FX_COLOR[p]);
+    t3_material_set_map(m, tex);
+    m->alpha_test = 0.5f;
+    m->blending = T3_ADDITIVE_BLENDING;
+    m->transparent = true;
+    m->depth_write = false;
+    t3_mesh *mesh = t3_mesh_new(S.slash_geom[0], m);
+    t3_object_set_rotation(mesh, -S.pitch, 0, 0);
+    mesh->base.render_order = GLOW_ORDER;
+    mesh->base.visible = false;
+    t3_object_add((t3_object *)S.scene, mesh);
+    S.slash_mesh[p] = mesh;
+  }
+}
+
+static float slash_scale(int p) {
+  int32_t st = S.actor_state[p];
+  if (!S.actor_present[p] || S.actor_hero[p] != NR_HERO_BLADE || st < NR_ST_BLADE_HIT1 || st > NR_ST_BLADE_HIT3) return 0.0f;
+  const nr_state_info *info = nr_state_info_of(st);
+  int32_t k = S.actor_state_tick[p] - info->startup;
+  if (k < 0 || k >= info->active) return 0.0f;
+  return 1.0f - (1.0f - SLASH_TAIL) * (float)k / (float)(info->active > 1 ? info->active - 1 : 1);
+}
+
+static void slash_sync(int p, float sp, float cp) {
+  t3_mesh *mesh = S.slash_mesh[p];
+  if (!mesh) return;
+  float scale = NR_NO_HEROES ? 0.0f : slash_scale(p), x0, x1, y0, y1;
+  bool on = scale > 0.0f && nr_state_box(S.actor_state[p], &x0, &x1, &y0, &y1);
+  S.slash_on[p] = on;
+  mesh->base.visible = on;
+  if (!on) return;
+  float face = S.actor_facing[p] < 0 ? -1.0f : 1.0f;
+  mesh->geometry = S.slash_geom[face < 0.0f];
+  t3_material *m = mesh->materials[0];
+  m->color = (t3_color){ S.fx_base[p].r * scale, S.fx_base[p].g * scale, S.fx_base[p].b * scale };
+  t3_object_set_position(mesh, S.pos[p][0] + face * x0, S.actor_y[p] + y0 * cp + GLOW_OFFSET * sp, S.pos[p][2] - y0 * sp + GLOW_OFFSET * cp);
+  t3_object_set_scale(mesh, x1 - x0, y1 - y0, 1.0f);
+}
 #endif
 
 static void fixed_update(void *user, double dt) {
@@ -1275,6 +1380,7 @@ static void build_scene(int w, int h) {
 #if NR_ARENA
   fx_build();
   glow_build();
+  slash_build();
 #endif
 }
 
@@ -1304,7 +1410,10 @@ static void sync_scene(void) {
     m->materials[0] = mat_at->page_material[at->frame_page[S.frame[i]]];
     t3_object_set_position(m, S.pos[i][0] + right * face, S.actor_y[i] + up * cp, S.pos[i][2] - up * sp);
 #if NR_ARENA
-    if (i < NR_PLAYERS) glow_sync(i, m, S.frame[i], sp, cp);
+    if (i < NR_PLAYERS) {
+      glow_sync(i, m, S.frame[i], sp, cp);
+      slash_sync(i, sp, cp);
+    }
 #endif
   }
   for (int i = 0; i < LIGHTS; i++) {
@@ -1393,6 +1502,7 @@ static void register_debug(void) {
   cw_debug_i32("nr.fx_flash_player", &S.fx_flash_player);
   cw_debug_field("nr.glow_on", S.glow_on, CW_DBG_I32, NR_PLAYERS);
   cw_debug_field("nr.glow_page", S.glow_page, CW_DBG_I32, NR_PLAYERS);
+  cw_debug_field("nr.slash_on", S.slash_on, CW_DBG_I32, NR_PLAYERS);
 #endif
 #if NR_BOT_MASK
   cw_debug_field("nr.bot_log", S.bot_log, CW_DBG_I32, BOT_LOG * 2);

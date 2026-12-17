@@ -79,8 +79,8 @@ The 64 MiB atlas budget is retired. The cart starts with 128 MiB of linear memor
 Record memory use in a full game, without a separate pass threshold.
 
 The four characters use **152.17 MiB** of decoded RGBA, including both player colours. Player 2 shares the normal and glow sheets.
-At tick 2000 of the two-hero run, GL allocated 185.81 MiB and WebGPU allocated 186.50 MiB.
-Pages with nonzero data covered 134.96 MiB and 135.23 MiB respectively. These are lower bounds on memory touched, not peak usage.
+At tick 2000 of the two-hero run, GL allocated 185.88 MiB and WebGPU allocated 186.63 MiB.
+Pages with nonzero data covered 135.01 MiB and 135.42 MiB respectively. These are lower bounds on memory touched, not peak usage.
 See [blade measurements](../evidence/blade-fighter/README.md#memory).
 
 #### Brawler and enemy frame counts
@@ -130,7 +130,7 @@ artifacts). Measured on one machine: Apple M1 Pro, macOS 15.7.9, romdev 0.150.2.
   window is 1920x1080 logical with `pixel_scale 3`, a 640x360 scene upscaled by the engine with nearest filtering; the hero's
   idle figure is 128 px. Unchanged since Units 2 and 4.
 - Lighting: ambient 0x7482a8 and four point lights (three neons at intensity 28 and a flash slot at 0), distance 14, decay 2, so
-  four `l0400` rows cover the lit draws. The blade glow uses `basic+map+trans+nearest+atest`. three.c covers a
+  four `l0400` rows cover the lit draws. The blade glow and strike arc use `basic+map+trans+nearest+atest`. three.c covers a
   frame with fewer lights than a row's with that row; a fifth light has no row and is a missing state (the gate's light-count
   control). A host that draws a program state without a row fails the gate on `cw.three.missing`.
 - Camera follow: the silhouette allowance is 1.2 units for the brawler and 2.0 for the blade. See [Camera clamp allowance](#camera-clamp-allowance-finding-4).
