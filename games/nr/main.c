@@ -793,7 +793,7 @@ static void layout_dummies(void) {
  * grabbed. Actor 2 stands at the blade's own x, on her lane (the exact-x block); 3 and 4 are on the dash strike's path one lane
  * away; 5 takes the combo and 6 is the brawler's twin of it, the same distance from the brawler; 7 and 8 are the grunts that punch
  * her from the front and the back; 9 is a second punch from the front; 10 is the heavy's hook. Their swings are on a schedule
- * (BLADE_SCENE_STRIKES in tests/sim-check.mjs mirrors these ticks); input-blade.json walks the blade between them. */
+ * (STRIKE in tests/sim-check.mjs mirrors these ticks); input-blade.json walks the blade between them. */
 #if NR_BLADE_SCENE
 static void layout_blade(void) {
   nr_sim_add_dummy(&S.sim, 0.0f, 0.6f, 99, false, 1);

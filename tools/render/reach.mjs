@@ -40,6 +40,7 @@ export function reachRecord(dir, name, ppu = 64) {
       const margin = Math.min(lo, top, f.rect.w - 1 - hi, f.rect.h - 1 - bottom);
       if (margin < r.edgeMargin) { r.edgeMargin = margin; r.edgeMarginFrame = k; }
     }
+    if (r.downFrame < 0) throw new Error(`reach: clip "${c.name}" of atlas "${name}" has no opaque texel in any of its ${c.count} frame(s)`);
     const side = r.right >= r.left ? 'right' : 'left';
     return {
       clip: r.clip, frames: r.frames,
@@ -62,7 +63,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const opt = (k, d) => { const i = argv.indexOf(`--${k}`); return i >= 0 ? argv[i + 1] : d; };
   const [dir, name] = argv;
   if (!dir || !name) { console.error('usage: reach.mjs <atlas dir> <name> [--ppu 64] [--out file.json]'); process.exit(2); }
-  const rec = reachRecord(dir, name, Number(opt('ppu', 64)));
+  let rec;
+  try { rec = reachRecord(dir, name, Number(opt('ppu', 64))); } catch (e) { console.error(e.message); process.exit(1); }
   for (const c of rec.clips) console.log(`${c.clip.padEnd(20)} widest ${c.widest.toFixed(3)} (${c.widestSide}, frame ${c.widestFrame})  right ${c.right.toFixed(3)} left ${c.left.toFixed(3)}  up ${c.up.toFixed(3)} down ${c.down.toFixed(3)}  edge ${c.edgeMargin}px`);
   console.log(`widest: ${rec.widest.units} units (${rec.widest.clip}, frame ${rec.widest.frame}, ${rec.widest.side})`);
   if (opt('out')) { writeFileSync(resolve(opt('out')), `${JSON.stringify(rec, null, 2)}\n`); console.log(`wrote ${opt('out')}`); }

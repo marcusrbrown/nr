@@ -6,7 +6,7 @@
 //                                 [--clips idle,walk] [--frames 0,3,5] [--crop x,y,w,h] [--wrap n]
 //
 // --wrap n starts a new row after n frames of a clip, so a long clip is one block of rows. --frames keeps only those frame positions of each clip (a position past a clip's end is left empty). --crop keeps a
-// window of every cell (cell pixels).
+// window in whole cell pixels. The pivot mark is clipped to that window.
 //
 // --role glow reads the glow sheet (<name>-glow.png) of the atlas and draws only its lit (non-black) texels.
 // The numbers on a sheet's edge are not drawn: rows follow the manifest's clip order, columns the frame order.
@@ -26,6 +26,10 @@ const want = opt('clips')?.split(',');
 const clips = manifest.clips.filter((c) => !want || want.includes(c.name));
 const { width: fw, height: fh } = manifest.cell;
 const [cx, cy, cw, ch] = opt('crop')?.split(',').map(Number) ?? [0, 0, fw, fh];
+if (![cx, cy, cw, ch].every(Number.isInteger) || cx < 0 || cy < 0 || cw < 1 || ch < 1 || cx + cw > fw || cy + ch > fh) {
+  console.error(`contact: --crop must be x,y,w,h in whole texels inside the ${fw}x${fh} cell`);
+  process.exit(2);
+}
 const file = (p) => (role === 'glow' ? p.glow?.file : p[role].file);
 const pages = manifest.pages.map((p) => {
   const f = file(p);
@@ -60,9 +64,11 @@ clips.forEach((c) => {
     }
     for (let x = 0; x < cw * scale; x++) { put(x0 + x, y0, [70, 80, 96]); put(x0 + x, y0 + ch * scale - 1, [70, 80, 96]); }
     for (let y = 0; y < ch * scale; y++) { put(x0, y0 + y, [70, 80, 96]); put(x0 + cw * scale - 1, y0 + y, [70, 80, 96]); }
-    for (let d = -1; d <= 1; d++) put(x0 + Math.round((f.pivot.x - cx) * scale) + d, y0 + Math.round((f.pivot.y - cy) * scale), [255, 255, 0]);
-    put(x0 + Math.round((f.pivot.x - cx) * scale), y0 + Math.round((f.pivot.y - cy) * scale) - 1, [255, 255, 0]);
-    put(x0 + Math.round((f.pivot.x - cx) * scale), y0 + Math.round((f.pivot.y - cy) * scale) + 1, [255, 255, 0]);
+    const mark = (x, y) => { if (x >= 0 && y >= 0 && x < cw * scale && y < ch * scale) put(x0 + x, y0 + y, [255, 255, 0]); };
+    const px = Math.round((f.pivot.x - cx) * scale), py = Math.round((f.pivot.y - cy) * scale);
+    for (let d = -1; d <= 1; d++) mark(px + d, py);
+    mark(px, py - 1);
+    mark(px, py + 1);
   }
   rowBase += rowsOf(c);
 });

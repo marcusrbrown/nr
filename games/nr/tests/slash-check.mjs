@@ -72,7 +72,7 @@ function frameCheck(label, exe, app, input, frame, p, expected, expectActive) {
       `${hit(front)}/${front.length} forward and ${hit(sm)}/${sm.length} total samples lit; furthest lit ${far.toFixed(2)} of the box's ${bx.x1} units`);
     check(`${tag}: out to the box's front`, far >= bx.x1 - 0.3, `furthest lit sample ${far.toFixed(2)} units, box front ${bx.x1}`);
   } else {
-    check(`${tag}: no crescent`, hit(front) <= 0.3 * front.length, `${hit(front)}/${front.length} forward samples lit`);
+    check(`${tag}: no crescent`, front.length >= 8 && hit(front) <= 0.3 * front.length, `${hit(front)}/${front.length} forward samples lit`);
   }
   return st;
 }
