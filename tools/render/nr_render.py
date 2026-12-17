@@ -23,12 +23,18 @@ recipe's camera:
   normal  the shading normal in the sprite plane's basis: camera right (R), camera up (G), toward the camera (B),
           encoded v * 0.5 + 0.5, OpenGL convention (green up); data pass, Raw view transform
 
+A recipe with render.glow true adds a third pass, `glow`: the mask of the objects the recipe or profile marks `glow`
+(the blade). Materials are assigned per object, not through one view-layer override: every marked object is an emission of
+white, every other mesh an emission of black, so whatever stands in front of a marked object (a hand across the blade)
+occludes it. Without render.glow nothing about the run differs, and no glow output is written.
+
 Cycles on the CPU, fixed seed, no denoise, no adaptive sampling, a near-zero-width box pixel filter: each pixel is
 one point sample, so alpha is 0 or 1 and a frame depends on nothing but the recipe and the pinned Blender build.
 
 Output layout under --out (written to <out>.partial, moved to <out>, then the sentinel is written):
 
   albedo/NNN.png  normal/NNN.png   one file per frame in slot order
+  glow/NNN.png                     only with render.glow: the white-on-black mask of the glow objects
   done.json                        the sentinel: recipe hash, Blender build, pivot, per-frame slot/clip and PNG payload hashes
 
 Exit codes: 0 ok, 1 uncaught exception, 10 Cycles CPU device unavailable, 11 Blender version or build mismatch,
@@ -140,6 +146,8 @@ def read_recipe(path: Path) -> tuple[dict, str]:
     for key in ("seed", "samples"):
         if not isinstance(need(recipe["render"], key, "recipe.render"), int):
             raise InputError(f"recipe.render.{key} must be an integer")
+    if not isinstance(recipe["render"].get("glow", False), bool):
+        raise InputError("recipe.render.glow must be a boolean")
     model = recipe["model"]
     if ("parts" in model) == ("profile" in model):
         raise InputError("recipe.model must have exactly one of 'parts' or 'profile'")
@@ -372,12 +380,18 @@ class Rig:
         self.root = bpy.data.objects.new("root", None)
         scene.collection.objects.link(self.root)
         self.parts = []
+        self.glow_objs = []
         for part in parts:
             obj = self.build_part(part)
             scene.collection.objects.link(obj)
             obj.parent = self.root
             obj.data.materials.append(emission_material(f"albedo_{part['id']}", hex_to_linear(part["color"])))
             self.parts.append((part, obj))
+            if part.get("glow", False):
+                self.glow_objs.append(obj)
+
+    def mesh_objects(self) -> list:
+        return [obj for _, obj in self.parts]
 
     @staticmethod
     def build_part(part: dict) -> bpy.types.Object:
@@ -474,8 +488,15 @@ class KitFigure:
             self.paint_flat(o, body_cfg["extras"][name])
         for hair in models.get("hair", []):
             self.meshes.append(self.add_hair(kit_path(hair), hair))
+        self.unfitted = []  # attachments with "fit": false (a held weapon) stay out of the standing-height fit
+        self.glow_objs = []  # attachments with "glow": true (the blade) are the glow pass's white
         for att in profile.get("attachments", []):
-            self.meshes.append(self.add_attachment(att))
+            obj = self.add_attachment(att)
+            self.meshes.append(obj)
+            if att.get("fit", True) is False:
+                self.unfitted.append(obj)
+            if att.get("glow", False):
+                self.glow_objs.append(obj)
 
         ad = self.arm.animation_data or self.arm.animation_data_create()
         for track in list(ad.nla_tracks):
@@ -563,6 +584,9 @@ class KitFigure:
         mod.object = self.arm
         return obj
 
+    def mesh_objects(self) -> list:
+        return list(self.meshes)
+
     # -- posing --
 
     def clip(self, name: str) -> dict:
@@ -607,10 +631,12 @@ class KitFigure:
                 self.arm.pose.bones[n].scale = (f, f, f)
         bpy.context.view_layer.update()
 
-    def points(self) -> np.ndarray:
+    def points(self, fitted_only: bool = False) -> np.ndarray:
         deps = bpy.context.evaluated_depsgraph_get()
         out = []
         for obj in self.meshes:
+            if fitted_only and obj in self.unfitted:
+                continue
             ev = obj.evaluated_get(deps)
             mesh = ev.to_mesh()
             try:
@@ -623,7 +649,7 @@ class KitFigure:
         return np.vstack(out)
 
     def projected_px(self) -> tuple[float, float]:
-        ys = [world_to_camera_view(self.scene, self.cam, Vector(p)).y for p in self.points()]
+        ys = [world_to_camera_view(self.scene, self.cam, Vector(p)).y for p in self.points(fitted_only=True)]
         return (min(ys) * self.cell["height"], max(ys) * self.cell["height"])
 
     def anchor_world(self, anchor: str) -> Vector:
@@ -664,7 +690,7 @@ class KitFigure:
             k = body["standingHeightPx"] / (hi - lo)
             self.root.scale = Vector([c * k for c in self.root.scale])
             self.place(0.0)
-        zs = self.points()[:, 2]
+        zs = self.points(fitted_only=True)[:, 2]
         self.base_z = -float(zs.min())
         self.place(0.0)
         lo, hi = self.projected_px()
@@ -680,6 +706,25 @@ class KitFigure:
             obj.hide_render = hidden
 
 
+def glow_pass(scene, rig, path: Path, white, black) -> None:
+    """The mask of rig.glow_objs: those objects as an emission of white, every other mesh as an emission of black. The
+    materials are put on each object's slots (slot.link OBJECT), not on the view layer, so the objects keep their place in
+    the depth order: a hand in front of the blade is black where it covers it. The slots go back to their own materials."""
+    glow = set(rig.glow_objs)
+    taken = []
+    for obj in rig.mesh_objects():
+        for slot in obj.material_slots:
+            taken.append(slot)
+            slot.link = "OBJECT"
+            slot.material = white if obj in glow else black
+    try:
+        render_pass(scene, path, "Standard", None)
+    finally:
+        for slot in taken:
+            slot.material = None
+            slot.link = "DATA"
+
+
 def render_pass(scene, path: Path, view_transform: str, override) -> None:
     scene.view_settings.view_transform = view_transform
     bpy.context.view_layer.material_override = override
@@ -692,6 +737,11 @@ def render_all(recipe: dict, recipe_sha: str, out_dir: Path, profile=None, profi
     cam = make_camera(scene, recipe["camera"])
     rig = KitFigure(scene, cam, recipe, profile, kits_dir) if profile else Rig(scene, recipe["model"]["parts"])
     normal_mat = normal_override_material(cam)
+    glow = recipe["render"].get("glow", False)
+    if glow:
+        if not rig.glow_objs:
+            raise InputError("recipe.render.glow is true but no part or attachment is marked glow")
+        glow_white, glow_black = emission_material("glow_white", (1.0, 1.0, 1.0, 1.0)), emission_material("glow_black", (0.0, 0.0, 0.0, 1.0))
     cell = recipe["cell"]
     pivot_view = world_to_camera_view(scene, cam, Vector(recipe["camera"]["pivotWorld"]))
     pivot = {"x": round(pivot_view.x * cell["width"], 4), "y": round((1.0 - pivot_view.y) * cell["height"], 4)}
@@ -699,7 +749,7 @@ def render_all(recipe: dict, recipe_sha: str, out_dir: Path, profile=None, profi
     partial = out_dir.with_name(out_dir.name + ".partial")
     if partial.exists():
         shutil.rmtree(partial)
-    for role in ("albedo", "normal"):
+    for role in ("albedo", "normal", *(("glow",) if glow else ())):
         (partial / role).mkdir(parents=True)
 
     frames, index, started = [], 0, time.perf_counter()
@@ -711,6 +761,8 @@ def render_all(recipe: dict, recipe_sha: str, out_dir: Path, profile=None, profi
             name = f"{index:03d}.png"
             render_pass(scene, partial / "albedo" / name, "Standard", None)
             render_pass(scene, partial / "normal" / name, "Raw", normal_mat)
+            if glow:
+                glow_pass(scene, rig, partial / "glow" / name, glow_white, glow_black)
             frames.append({"index": index, "slot": slot["id"], "clip": slot["clip"], "clipFrame": i, "name": name})
             index += 1
         log("slot", {"slot": slot["id"], "frames": slot["frames"], "ms": round((time.perf_counter() - slot_started) * 1000.0, 1)})
@@ -718,6 +770,8 @@ def render_all(recipe: dict, recipe_sha: str, out_dir: Path, profile=None, profi
     for f in frames:
         f["albedoSha256"] = png_payload_sha256(partial / "albedo" / f["name"])
         f["normalSha256"] = png_payload_sha256(partial / "normal" / f["name"])
+        if glow:
+            f["glowSha256"] = png_payload_sha256(partial / "glow" / f["name"])
     os.replace(partial, out_dir)  # the frames are in place; the sentinel below is the commit
     done = {
         "schemaVersion": 1,

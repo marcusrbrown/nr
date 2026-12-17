@@ -1,0 +1,20 @@
+[
+  {"frame":1,"buttons":[],"pad2":{"buttons":[]}},
+  {"frame":21,"buttons":["start"],"pad2":{"buttons":["start"]}},
+  {"frame":23,"buttons":[],"pad2":{"buttons":[]}},
+  {"frame":61,"buttons":["start"],"pad2":{"buttons":["start"]}},
+  {"frame":63,"buttons":[],"pad2":{"buttons":[]}},
+  {"frame":101,"buttons":[],"pad2":{"buttons":["right"]}},
+  {"frame":103,"buttons":[],"pad2":{"buttons":[]}},
+  {"frame":105,"buttons":[],"pad2":{"buttons":["west"]}},
+  {"frame":107,"buttons":[],"pad2":{"buttons":[]}},
+  {"frame":109,"buttons":["right"],"pad2":{"buttons":[]}},
+  {"frame":111,"buttons":[],"pad2":{"buttons":[]}},
+  {"frame":113,"buttons":["west"],"pad2":{"buttons":[]}},
+  {"frame":115,"buttons":[],"pad2":{"buttons":[]}},
+  {"frame":117,"buttons":["west"],"pad2":{"buttons":[]}},
+  {"frame":119,"buttons":[],"pad2":{"buttons":[]}},
+  {"frame":141,"buttons":["start"],"pad2":{"buttons":[]}},
+  {"frame":143,"buttons":[],"pad2":{"buttons":[]}},
+  {"frame":200,"buttons":[],"pad2":{"buttons":[]}}
+]

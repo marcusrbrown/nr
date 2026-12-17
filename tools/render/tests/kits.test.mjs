@@ -75,6 +75,32 @@ test('an unpinned file is refused without --pin and pinned with it', () => {
   rmSync(f.dir, { recursive: true, force: true });
 });
 
+test('two files of one name with different bytes under --from fail naming every path and the flat-folder step', () => {
+  const f = fixture();
+  const a = join(f.src, 'variant-a'), b = join(f.src, 'variant-b/nested');
+  mkdirSync(a, { recursive: true });
+  mkdirSync(b, { recursive: true });
+  writeFileSync(join(a, 'Pack.glb'), 'glb-bytes');
+  writeFileSync(join(b, 'Pack.glb'), 'another variant');
+  rmSync(join(f.src, 'Pack.glb'));
+  assert.throws(() => stageKit({ manifest: f.manifest, kitId: 'toy', depsDir: f.depsDir, from: f.src }), (e) => {
+    assert.ok(e instanceof KitError);
+    assert.match(e.message, /^Pack\.glb: 2 files named Pack\.glb under --from hold different bytes:/);
+    assert.ok(e.message.includes(join(a, 'Pack.glb')) && e.message.includes(join(b, 'Pack.glb')), e.message);
+    assert.ok(e.message.includes(sha('glb-bytes').slice(0, 12)) && e.message.includes(sha('another variant').slice(0, 12)), 'each path carries its digest');
+    assert.match(e.message, /Copy the one variant you want into a flat folder/);
+    assert.match(e.message, /--from <that folder>/);
+    return true;
+  });
+  assert.throws(() => readFileSync(join(f.depsDir, 'toy/Pack.glb')), 'nothing was staged');
+
+  // the same bytes under two paths are not a conflict
+  writeFileSync(join(b, 'Pack.glb'), 'glb-bytes');
+  stageKit({ manifest: f.manifest, kitId: 'toy', depsDir: f.depsDir, from: f.src });
+  assert.equal(readFileSync(join(f.depsDir, 'toy/Pack.glb'), 'utf8'), 'glb-bytes');
+  rmSync(f.dir, { recursive: true, force: true });
+});
+
 test('a missing file names the download page', () => {
   const f = fixture();
   assert.throws(() => stageKit({ manifest: f.manifest, kitId: 'toy', depsDir: f.depsDir }), /example\.invalid\/dl/);

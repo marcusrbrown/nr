@@ -1,16 +1,16 @@
 // romdev run of the Unit 7 full game: the cart-wgpu nr cart on WebGPU, one `x-romdev-session` (nr-unit7) carrying every call.
 //
-//   node games/nr/tests/romdev-unit7.mjs [--out out/unit7/romdev] [--native-state out/unit7/ui/full-t2300.json]
+//   node games/nr/tests/romdev-unit7.mjs [--out out/unit7/romdev] [--native-state out/unit7/ui/full-t2000.json]
 //
 // 1. loadMedia with wgpu:true (gpu must be "webgpu"), wasm{conformance} must pass.
 // 2. input-2p-full.json (title, both pads join, four waves, clear) is played as input{sequence} steps, counting the frame
 //    loadMedia already ran (docs/solutions/logic-errors/romdev-loadmedia-consumes-frame-one-2026-10-24.md). Screenshots of the
-//    title (tick 30), the upgrade screen (765), the HUD in the fight (1000) and the clear screen (2250) on the way; at tick
-//    2300 a screenshot and the debug state, whose nr.* whitelist (every actor, the rng, lives, wave, phase, pick, joins,
+//    title (tick 30), the upgrade screen (640), the HUD in the fight (1000) and the clear screen (1816) on the way; at tick
+//    2000 a screenshot and the debug state, whose nr.* whitelist (every actor, the rng, lives, wave, phase, pick, joins,
 //    sounds asked for, the event log, the checksum) must equal the native state of the same tick, with cw.gpu.api 2 and
 //    cw.three.missing 0.
 // 3. The self-play: loadMedia again, `wasm write nr.demo 2` so the cart's bot plays both players from the title (the run starts
-//    over at that point), 2300 frames; the same whitelist must equal the native nr_botfull state of tick 2300.
+//    over at that point), 2000 frames; the same whitelist must equal the native nr_botfull state of tick 2000.
 // 4. loadMedia once more and stop: the cart is left loaded on the title screen, nothing playing, the session alive.
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -24,12 +24,12 @@ const opt = (k, d) => { const i = argv.indexOf(`--${k}`); return i >= 0 && argv[
 const BASE = process.env.ROMDEV_URL || 'http://localhost:7331';
 const SESSION = 'nr-unit7';
 const OUT = resolve(ROOT, opt('out', 'out/unit7/romdev'));
-const NATIVE = resolve(ROOT, opt('native-state', 'out/unit7/ui/full-t2300.json'));
-const DEMO_FRAMES = 2300; // the bot's run clears wave 4 at tick 2103 and presses back after BOT_REST ticks (main.c)
-const FRAMES = 2300;
+const NATIVE = resolve(ROOT, opt('native-state', 'out/unit7/ui/full-t2000.json'));
+const DEMO_FRAMES = 2000;
+const FRAMES = 2000;
 const CART = resolve(ROOT, 'build/cart-wgpu/carts/nr.wasc');
 const SCRIPT = JSON.parse(readFileSync(join(ROOT, 'games/nr/tests/input-2p-full.json'), 'utf8'));
-const SHOTS = [30, 765, 1000, 2250];
+const SHOTS = [30, 640, 1000, 1816];
 mkdirSync(OUT, { recursive: true });
 
 const log = (event, data = {}) => console.log(JSON.stringify({ event, ...data }));

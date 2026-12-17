@@ -43,6 +43,15 @@ static void panel(cw_rect r, cw_color fill, cw_color line, float w) {
 
 static float blink(int32_t ticks) { return ticks / 30 % 2 == 0 ? 1.0f : 0.45f; }
 
+static const char *const HERO_NAME[NR_HERO_COUNT] = { "BRAWLER", "BLADE" };
+
+/* The two heroes in a row, the cursor's in brackets and a hero another player holds marked TAKEN. */
+static const char *hero_row(const ui_state *u, int p) {
+  int c = u->cursor[p];
+  return cw_frame_printf("%c%s%s%c   %c%s%s%c", c == 0 ? '[' : ' ', HERO_NAME[0], u->hero_lock & 1 ? " TAKEN" : "", c == 0 ? ']' : ' ', c == 1 ? '[' : ' ', HERO_NAME[1],
+                         u->hero_lock & 2 ? " TAKEN" : "", c == 1 ? ']' : ' ');
+}
+
 /* ── title ─────────────────────────────────────────────────────────────────────────────────────────────────────── */
 
 static void draw_title(const ui_state *u, float W, float H, float k) {
@@ -51,14 +60,19 @@ static void draw_title(const ui_state *u, float W, float H, float k) {
   text("NEON REBELLION", 0, H * 0.15f, 150 * k, PINK, CW_ALIGN_CENTER, W);
   text("ONE STREET BLOCK  -  FOUR WAVES  -  ONE OR TWO PLAYERS", 0, H * 0.36f, 40 * k, WHITE, CW_ALIGN_CENTER, W);
 
-  int in = 0;
+  int in = 0, selecting = 0;
   for (int p = 0; p < NR_PLAYERS; p++) {
     cw_rect r = cw_rect_make(W * 0.5f - 560 * k + (float)p * 580 * k, H * 0.56f, 540 * k, 120 * k);
     cw_color tint = p == 0 ? PINK : CYAN;
     if (u->present[p]) {
       in++;
       panel(r, alpha(tint, 0.85f), WHITE, 4 * k);
-      text(cw_frame_printf("P%d  IN", p + 1), r.x, r.y + 28 * k, 60 * k, INK, CW_ALIGN_CENTER, r.w);
+      text(cw_frame_printf("P%d  %s", p + 1, HERO_NAME[u->hero[p]]), r.x, r.y + 28 * k, 60 * k, INK, CW_ALIGN_CENTER, r.w);
+    } else if (u->selecting[p]) {
+      selecting++;
+      panel(r, cw_rgba(0.03f, 0.03f, 0.1f, 0.88f), alpha(tint, 1.0f), 6 * k);
+      text(cw_frame_printf("P%d  PICK A HERO", p + 1), r.x, r.y + 8 * k, 32 * k, tint, CW_ALIGN_CENTER, r.w);
+      text(hero_row(u, p), r.x, r.y + 56 * k, 36 * k, WHITE, CW_ALIGN_CENTER, r.w);
     } else {
       panel(r, cw_rgba(0.03f, 0.03f, 0.1f, 0.78f), alpha(tint, 0.8f), 4 * k);
       text(cw_frame_printf("P%d  PRESS START TO JOIN", p + 1), r.x, r.y + 38 * k, 36 * k, alpha(WHITE, 0.85f), CW_ALIGN_CENTER, r.w);
@@ -68,7 +82,8 @@ static void draw_title(const ui_state *u, float W, float H, float k) {
    * doing; the text is always at full strength and the panel's edge is what blinks */
   float pulse = u->ticks / 30 % 2 == 0 ? 1.0f : 0.45f;
   panel(cw_rect_make(W * 0.5f - 520 * k, H * 0.74f - 12 * k, 1040 * k, 96 * k), cw_rgba(0.02f, 0.02f, 0.07f, 0.86f), alpha(AMBER, pulse), 4 * k);
-  text(in ? "PRESS START AGAIN TO FIGHT" : "PRESS START TO JOIN", 0, H * 0.74f, 64 * k, AMBER, CW_ALIGN_CENTER, W);
+  text(selecting ? "LEFT OR RIGHT CHOOSES    ATTACK CONFIRMS" : in ? "PRESS START AGAIN TO FIGHT" : "PRESS START TO JOIN", 0, H * 0.74f, selecting ? 52 * k : 64 * k, AMBER,
+       CW_ALIGN_CENTER, W);
   text("MOVE ARROWS OR D-PAD    ATTACK Z OR X    JUMP SPACE OR A    GRAB X OR B    SPECIAL C OR Y    DASH SHIFT OR RB", 0, H * 0.90f, 28 * k,
        alpha(WHITE, 0.9f), CW_ALIGN_CENTER, W);
 }
@@ -79,18 +94,23 @@ static void draw_tag(const ui_state *u, int p, float W, float H, float k) {
   float w = 420 * k, h = 96 * k, x = p == 0 ? 40 * k : W - w - 40 * k, y = H - h - 36 * k;
   cw_color tint = p == 0 ? PINK : CYAN;
   if (!u->present[p]) {
-    if (u->phase == NR_PH_FIGHT || u->phase == NR_PH_UPGRADE)
+    if (u->selecting[p]) {
+      panel(cw_rect_make(x, y, w, h), cw_rgba(0.02f, 0.02f, 0.07f, 0.85f), alpha(tint, 1.0f), 6 * k);
+      text(cw_frame_printf("P%d  PICK A HERO", p + 1), x, y + 8 * k, 32 * k, tint, CW_ALIGN_CENTER, w);
+      text(hero_row(u, p), x, y + 50 * k, 30 * k, WHITE, CW_ALIGN_CENTER, w);
+    } else if (u->phase == NR_PH_FIGHT || u->phase == NR_PH_UPGRADE)
       text(cw_frame_printf("P%d  START TO JOIN", p + 1), x, y + 30 * k, 34 * k, alpha(WHITE, 0.55f * blink(u->ticks) + 0.2f), p == 0 ? CW_ALIGN_LEFT : CW_ALIGN_RIGHT, w);
     return;
   }
   panel(cw_rect_make(x, y, w, h), cw_rgba(0.02f, 0.02f, 0.07f, 0.72f), alpha(tint, 0.9f), 4 * k);
   text(cw_frame_printf("P%d", p + 1), x + 18 * k, y + 8 * k, 52 * k, tint, CW_ALIGN_LEFT, 0);
+  text(HERO_NAME[u->hero[p]], x + 120 * k, y + 10 * k, 32 * k, alpha(WHITE, 0.9f), CW_ALIGN_LEFT, 0);
   float bx = x + 120 * k, by = y + 52 * k, bw = w - 140 * k, bh = 22 * k;
   float f = u->hp_max > 0 ? (float)u->hp[p] / (float)u->hp_max : 0.0f;
   if (f < 0.0f) f = 0.0f;
   cw_r2d_rect(cw_rect_make(bx, by, bw, bh), cw_rgba(0.12f, 0.1f, 0.18f, 1.0f));
   cw_r2d_rect(cw_rect_make(bx, by, bw * f, bh), f > 0.34f ? tint : AMBER);
-  if (u->away[p]) text("PAD OFF", bx, y + 8 * k, 34 * k, AMBER, CW_ALIGN_LEFT, 0);
+  if (u->away[p]) text("PAD OFF", x + 280 * k, y + 10 * k, 32 * k, AMBER, CW_ALIGN_LEFT, 0);
 }
 
 static void draw_hud(const ui_state *u, float W, float H, float k) {

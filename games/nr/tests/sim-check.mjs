@@ -564,6 +564,158 @@ dump(sevents, 'events-solo.txt');
   writeFileSync(join(OUT, 'waves-final-state.json'), `${JSON.stringify(nrFields(W1.st))}\n`);
 }
 
+// ═══ Unit 3: the hero field and the runs without a title ════════════════════════════════════════════════════════════
+// The hero enters the checksum of every actor, so what must stay put is held to data written before it existed:
+// docs/evidence/blade-fighter/notitle-baseline.json (the final state of every no-title run on the binary of 49e53d7) and
+// the committed goldens of the brawler gate's two no-title scripts.
+const NOTITLE = readJson(join(ROOT, 'docs/evidence/blade-fighter/notitle-baseline.json'));
+const excluded = new Set([...NOTITLE.exclude, 'nr.glow_on', 'nr.glow_page', 'nr.slash_on']);
+const stateDigest = (st) => createHash('sha256').update(JSON.stringify(Object.keys(st).filter((k) => /^(nr\.|cw\.three\.missing$)/.test(k) && !excluded.has(k)).sort().map((k) => [k, st[k]]))).digest('hex').slice(0, 16);
+{
+  const goldens = readJson(join(ROOT, 'games/nr/tests/goldens.json')), rows = [];
+  for (const r of NOTITLE.runs) {
+    const st = run(r.frames, `games/nr/tests/${r.input}`, `nt-${r.app}-${r.input}`, r.app).st;
+    rows.push({ app: r.app, input: r.input, frames: r.frames, checksum: st['nr.checksum'], want: r.checksum, sim: st['nr.sim_checksum'], simWant: r.sim_checksum, digest: stateDigest(st), digestWant: r.digest });
+  }
+  const bad = rows.filter((x) => x.checksum !== x.want || x.sim !== x.simWant || x.digest !== x.digestWant);
+  const gold = ['waves', 'combat'].map((id) => { const g = goldens.scripts[id], r = rows.find((x) => `games/nr/tests/${x.input}` === g.input.replace(/^.*?(games\/)/, '$1') && x.frames === g.frames); return { id, golden: g.checksum, got: r?.checksum }; });
+  record('no-title runs', !bad.length && gold.every((g) => g.golden === g.got), `${rows.length} (app, script) pairs of ${NOTITLE.runs.length} on nr_waves, nr_dummies, nr_look, nr_bot, nr_bot1 and nr_stress end on the checksum, the simulation checksum and the digest of the whole nr.* state (less the fields added since) recorded at ${NOTITLE.baseline}, before the hero field; the brawler gate's two no-title goldens hold (${gold.map((g) => `${g.id} ${g.got}`).join(', ')})`,
+    { rows, gold, bad });
+  writeFileSync(join(OUT, 'notitle-runs.json'), `${JSON.stringify({ baseline: NOTITLE.baseline, rows, gold }, null, 2)}\n`);
+}
+
+// control: the same waves script on a build whose player 1 is the blade (-DNR_BLADE_MASK=1): the hero is in the checksum
+{
+  const rel = join(OUT, 'ctl-blade').replace(`${ROOT}/`, '');
+  const exe = join(ROOT, rel, 'native/games/nr/nr_waves');
+  const b = spawnSync('bash', ['games/nr/tests/build-variant.sh', rel, 'native', '-DNR_BLADE_MASK=1'], { cwd: ROOT, encoding: 'utf8', env: { ...process.env, NINJA_TARGETS: 'nr_waves' } });
+  if (b.status !== 0) throw new Error(`control build: ${(b.stderr || b.stdout).slice(-300)}`);
+  const base = join(OUT, 'ctl-blade-waves'), r = nativeWgpu('nr_waves', base, 2099, { input: 'games/nr/tests/input-waves.json', exe, inputDir: join(OUT, 'input') });
+  if (r.status !== 0) throw new Error(`control run: ${(r.stderr || r.stdout || '').slice(-300)}`);
+  const st = readJson(`${base}.json`), g = readJson(join(ROOT, 'games/nr/tests/goldens.json')).scripts.waves;
+  record('hero control', st['nr.checksum'] !== g.checksum && st['nr.sim_checksum'] !== g.final['nr.sim_checksum'] && st['nr.actor_hero'].slice(0, 2).join() === '1,0' && st['nr.hero_lock'] === 3,
+    `the waves script on a build whose player 1 holds the blade (hero ${st['nr.actor_hero'].slice(0, 2)}): checksum ${st['nr.checksum']} against the golden ${g.checksum}, simulation checksum ${st['nr.sim_checksum']} against ${g.final['nr.sim_checksum']}: the hero is in the hash`,
+    { checksum: st['nr.checksum'], golden: g.checksum });
+}
+
+// ═══ Unit 4: the blade's moveset and Guard ══════════════════════════════════════════════════════════════════════════════
+// nr_blade: the blade is player 1 and a brawler player 2, and dummies stand where input-blade.json walks the blade to them
+// (layout_blade in main.c; the swing ticks below mirror its schedule, and the run's own ENTER events are checked against them).
+const BLADE_IN = 'games/nr/tests/input-blade.json';
+const brun = (t, tag = 'blade', input = BLADE_IN, app = 'nr_blade') => run(t, input, `${tag}`, app);
+const bat = (t) => brun(t).st;
+const bactor = (t, i) => {
+  const st = bat(t);
+  return { x: st['nr.hero_pos'][i * 3], lane: st['nr.hero_pos'][i * 3 + 1], state: STATE_NAME[st['nr.actor_state'][i]], tick: st['nr.actor_state_tick'][i], hp: st['nr.actor_hp'][i], facing: st['nr.actor_facing'][i], invuln: st['nr.actor_invuln'][i] };
+};
+const BN = 720, bev = decode(brun(BN).st);
+const bevs = (kind, actorId, pred = () => true) => bev.filter((e) => e.kind === kind && e.actor === actorId && pred(e));
+const benter = (actorId, state) => bevs('ENTER', actorId, (e) => e.a === state);
+const blocks = bev.filter((e) => e.kind === 'BLOCK');
+const GP = num('GUARD_PUSH'), GPT = num('GUARD_PUSH_TICKS'), GPH = num('GUARD_PUSH_HEAVY'), GPHT = num('GUARD_PUSH_HEAVY_TICKS');
+const pushed = (v, n) => v * (n + 1) / 2; // a knockback of speed v decaying linearly over n ticks moves the actor v * (n + 1) / 2
+const BD = { exact: 2, d1: 3, d2: 4, combo: 5, twin: 6, front: 7, rear: 8, front2: 9, heavy: 10 };
+const STRIKE = { exact: 70, front: [300, 380, 440, 530], rear: 301, front2: [383, 443], heavy: 640 }; // layout_blade's schedule
+const swingHit = (state) => DEF[state].startup;
+
+{
+  const want = { [BD.exact]: [0, 0.6, 1], [BD.d1]: [1.6, 1.5, -1], [BD.d2]: [2.6, 1.5, -1], [BD.combo]: [4.05, -0.6, -1], [BD.twin]: [6, -1.5, -1], [BD.front]: [4, 0.6, -1], [BD.rear]: [2, 0.6, 1], [BD.front2]: [4, 0.6, -1], [BD.heavy]: [7.4, 0.6, -1] };
+  const bad = Object.entries(want).filter(([i, [x, lane, f]]) => { const a = bactor(1, +i); return !(near(a.x, x, 0.07) && near(a.lane, lane, 0.07) && a.hp === 99 && a.facing === f); });
+  const st1 = bat(1);
+  const swings = [[BD.exact, STRIKE.exact], ...STRIKE.front.map((t) => [BD.front, t]), [BD.rear, STRIKE.rear], ...STRIKE.front2.map((t) => [BD.front2, t]), [BD.heavy, STRIKE.heavy]];
+  const notSwung = swings.filter(([id, t]) => !bevs('ENTER', id, (e) => e.tick === t && (e.a === 'attack' || e.a === 'heavy_attack')).length);
+  record('blade layout', !bad.length && !notSwung.length && st1['nr.actor_hero'].slice(0, 2).join() === '1,0' && st1['nr.actor_team'].join() === '0,0,1,1,1,1,1,1,1,1,1' && bactor(1, 0).x === bactor(1, BD.exact).x,
+    `player 1 is the blade (heroes ${st1['nr.actor_hero'].slice(0, 2)}), player 2 a brawler; ${Object.keys(want).length} dummies of 99 hp stand where layout_blade puts them (the exact-x dummy at the blade's own x ${bactor(1, 0).x}); all ${swings.length} scheduled swings are entered on their ticks`, { bad, notSwung });
+}
+
+// combo: three hits on the brawler's chain rule, farther reach and a longer total than the brawler's
+{
+  const pr = [...Array(3)].map((_, k) => benter(0, `blade_hit${k + 1}`)[0]?.tick), h1 = DEF.BLADE_HIT1, h2 = DEF.BLADE_HIT2, h3 = DEF.BLADE_HIT3;
+  const hitsOn = bevs('HIT', 0, (e) => e.a === BD.combo).map((e) => [e.tick, e.b]);
+  const victim = bactor(pr[2] + h3.startup + 20, BD.combo), twinHits = bevs('HIT', 1);
+  const reach = (name) => +simC.match(new RegExp(`\\[NR_ST_${name}\\] = \\{ \\{ "\\w+", \\d+, \\d+, \\d+ \\}, SHAPE_BOX, [-0-9.]+f, ([0-9.]+)f`))[1];
+  const bladeTotal = DEF.BLADE_HIT1.total + DEF.BLADE_HIT2.total + DEF.BLADE_HIT3.total, brawlerTotal = DEF.HIT1.total + DEF.HIT2.total + DEF.HIT3.total;
+  const ok = pr.every((t) => t > 0) && pr[1] - pr[0] === h1.startup + h1.active && pr[2] - pr[1] === h2.startup + h2.active && hitsOn.map((x) => x.join(':')).join() === `${pr[0] + h1.startup}:1,${pr[1] + h2.startup}:1,${pr[2] + h3.startup}:2` &&
+    victim.state === 'knockdown' && benter(0, 'idle').some((e) => e.tick === pr[2] + h3.total) && ['HIT1', 'HIT2', 'HIT3'].every((k, i) => reach(`BLADE_${k}`) > reach(k) && DEF[`BLADE_${k}`].total > DEF[k].total) && bladeTotal > brawlerTotal &&
+    !twinHits.length && benter(1, 'hit1').some((e) => e.tick === pr[0]);
+  record('blade combo', ok, `hit1 at ${pr[0]}, hit2 at ${pr[1]} (${pr[1] - pr[0]} ticks in: the window opens at startup ${h1.startup} + active ${h1.active}), hit3 at ${pr[2]}; hits on the dummy at ${hitsOn.map(([t]) => t)} for ${hitsOn.map(([, d]) => d)}, then it is knocked down (${victim.state}); the hero is idle at ${pr[2] + h3.total}; reach ${['HIT1', 'HIT2', 'HIT3'].map((k) => `${reach(`BLADE_${k}`)} against ${reach(k)}`)}; total ${bladeTotal} ticks against ${brawlerTotal}; at tick ${pr[0]} the brawler swings hit1 at its twin of the dummy ${(bactor(pr[0], BD.twin).x - bactor(pr[0], 1).x).toFixed(2)} units away (the blade's is ${(bactor(pr[0], BD.combo).x - bactor(pr[0], 0).x).toFixed(2)}) and misses: ${twinHits.length} hits`,
+    { pr, hitsOn });
+}
+
+// dash strike
+{
+  const d = DEF.BLADE_DASH, t0 = benter(0, 'blade_dash')[0].tick, hitsD = bev.filter((e) => e.kind === 'HIT' && e.actor === 0 && e.tick >= t0 && e.tick < t0 + d.total), speed = num('DASH_SPEED');
+  const from = bactor(t0, 0), to = bactor(t0 + d.total - 1, 0), per = [BD.d1, BD.d2].map((id) => hitsD.filter((e) => e.a === id).length);
+  const ok = hitsD.length === 2 && per.every((n) => n === 1) && !hitsD.some((e) => e.a === BD.exact) && near(to.x - from.x, d.active * speed, 0.01) && benter(0, 'idle').some((e) => e.tick === t0 + d.total) && hitsD.every((e) => e.tick >= t0 + d.startup && e.tick < t0 + d.startup + d.active);
+  record('blade dash strike', ok, `dash at ${t0}: the blade moves ${(to.x - from.x).toFixed(3)} units (${d.active} ticks at ${speed}) and hits the 2 dummies on its path once each (ticks ${hitsD.map((e) => e.tick)}, all inside the active ticks ${t0 + d.startup}..${t0 + d.startup + d.active - 1}); the dummy at the blade's x, a lane away, is not hit; idle at ${t0 + d.total}`, { hits: hitsD });
+}
+
+// guard ignores attack, jump and dash; move input turns her in place
+{
+  const press = { attack: 20, jump: 24, dash: 28 }, g = benter(0, 'guard')[0].tick;
+  const during = bev.filter((e) => e.actor === 0 && e.kind === 'ENTER' && e.tick > g && e.tick < STRIKE.exact + swingHit('ATTACK'));
+  const turned = bactor(39, 0), back = bactor(59, 0);
+  const ok = g === 10 && !during.length && [31, 59].every((t) => bactor(t, 0).state === 'guard' && bactor(t, 0).x === 0 && near(bactor(t, 0).lane, 0.6, 1e-6)) && turned.facing === -1 && turned.x === 0 && back.facing === 1 && back.x === 0 && bactor(9, 0).facing === 1;
+  record('guard locks the blade', ok, `guard begins at ${g} (the button held from tick 10); attack at ${press.attack}, jump at ${press.jump} and dash at ${press.dash} enter nothing (${during.length} state entries until the first punch); at tick 31 she is still in guard at x ${bactor(31, 0).x}; left held 32..39 turns her to facing ${turned.facing} at x ${turned.x}, right held from 42 turns her back (facing ${back.facing}); she never moves`, { during });
+}
+
+// exact x, frontal grunt, rear hit, heavy
+const blockAt = (tick) => blocks.find((b) => b.tick === tick);
+{
+  const t = STRIKE.exact + swingHit('ATTACK'), b = blockAt(t), a0 = bactor(t - 1, 0), a1 = bactor(t, 0), end = bactor(t + 14, 0), hpEnd = bactor(100, 0);
+  const ok = !!b && b.actor === BD.exact && b.a === 0 && b.b === 1 && a0.x === bactor(t - 1, BD.exact).x && a1.hp === a0.hp && a1.state === 'guard_flinch' && a1.invuln === 0 && a1.facing === a0.facing && near(end.x - a0.x, -pushed(GP, GPT), 0.001) && benter(0, 'guard').some((e) => e.tick === t + 14);
+  record('guard: attacker at her x', ok, `the dummy at her exact x ${a0.x} punches at ${STRIKE.exact} (hit tick ${t}): blocked (logged against hp ${b?.b}), no hp lost (${a0.hp} -> ${a1.hp}), no invulnerability (${a1.invuln}), still facing ${a1.facing}; with nothing to turn from she is pushed along her back ${(a0.x - end.x).toFixed(3)} units (${GP} over ${GPT} ticks), and the flinch ends in guard at ${t + 14} while the button is held`, { block: b });
+}
+{
+  const tf = STRIKE.front[0] + swingHit('ATTACK'), tr = STRIKE.rear + swingHit('ATTACK'), b = blockAt(tf), before = bactor(tf - 1, 0), blocked = bactor(tf, 0), rear = bactor(tr, 0), hitR = bevs('HIT', BD.rear)[0];
+  const ok = !!b && b.actor === BD.front && tr === tf + 1 && blocked.state === 'guard_flinch' && blocked.hp === before.hp && blocked.invuln === 0 && blocked.facing === 1 && !!hitR && hitR.tick === tr && hitR.a === 0 && rear.hp === before.hp - 1 && rear.state === 'hurt' && rear.facing === -1 && rear.invuln === 60;
+  record('guard: front blocked, rear lands', ok, `a grunt punches from the front (hit tick ${tf}): blocked, hp ${before.hp} -> ${blocked.hp}, she slides back and keeps facing ${blocked.facing}, invulnerable ${blocked.invuln}; a second grunt behind her, whose hit lands the next tick (${tr}), does: hp ${rear.hp}, state ${rear.state}, turned to face it (facing ${rear.facing}), invulnerable ${rear.invuln}`, { block: b, rear: hitR });
+}
+{
+  const ts = STRIKE.front[3] + swingHit('ATTACK'), th = STRIKE.heavy + DEF.HEAVY_ATTACK.startup, bg = blockAt(ts), bh = blockAt(th);
+  const g0 = bactor(ts - 1, 0), g1 = bactor(ts + 14, 0), h0 = bactor(th - 1, 0), h1 = bactor(th + 14, 0), pg = g0.x - g1.x, ph = h0.x - h1.x;
+  const ok = !!bg && !!bh && bh.actor === BD.heavy && bh.b === 3 && bactor(th, 0).hp === h0.hp && bactor(th, 0).facing === 1 && near(pg, pushed(GP, GPT), 0.001) && near(ph, pushed(GPH, GPHT), 0.001) && ph > pg * 2 && h1.facing === 1;
+  record('guard: heavy pushes further', ok, `a grunt's punch (hit tick ${ts}) costs nothing and pushes her ${pg.toFixed(3)} units; the heavy's hook (hit tick ${th}, ${bh?.b} hp) costs nothing (hp ${h0.hp} -> ${bactor(th, 0).hp}) and pushes her ${ph.toFixed(3)} units (${GPH} over ${GPHT} ticks), ${(ph / pg).toFixed(1)} times as far; she keeps facing ${h1.facing}`, { grunt: pg, heavy: ph });
+}
+
+// the flinch: blocked while Grab is held, lands once it is released, ends in guard or idle by the button
+{
+  const t1 = STRIKE.front[1] + swingHit('ATTACK'), t2 = STRIKE.front2[0] + swingHit('ATTACK'), f = DEF.GUARD_FLINCH.total;
+  const hpA = bactor(t1 - 1, 0).hp, held = [blockAt(t1), blockAt(t2)], after = bactor(t2, 0), endHeld = benter(0, 'guard').find((e) => e.tick === t2 + f);
+  const okHeld = held.every(Boolean) && held[0].actor === BD.front && held[1].actor === BD.front2 && t2 - t1 === 3 && after.hp === hpA && after.invuln === 0 && after.state === 'guard_flinch' && after.tick === 0 && !!endHeld && !bevs('HIT', BD.front2, (e) => e.tick === t2).length;
+  const u1 = STRIKE.front[2] + swingHit('ATTACK'), u2 = STRIKE.front2[1] + swingHit('ATTACK'), hpB = bactor(u1 - 1, 0).hp, release = readJson(join(ROOT, BLADE_IN)).find((r, i, a) => r.frame > u1 - 20 && !r.buttons.includes('east') && a[i - 1]?.buttons.includes('east'))?.frame;
+  const lands = bevs('HIT', BD.front2, (e) => e.tick === u2), landed = bactor(u2, 0);
+  const okRel = !!blockAt(u1) && release === u1 + 1 && lands.length === 1 && lands[0].a === 0 && landed.hp === hpB - 1 && landed.state === 'hurt' && landed.invuln === 60 && !blockAt(u2);
+  const w = STRIKE.front[3] + swingHit('ATTACK'), ra = readJson(join(ROOT, BLADE_IN)).find((r, i, a) => r.frame > w - 20 && !r.buttons.includes('east') && a[i - 1]?.buttons.includes('east'))?.frame;
+  const endIdle = benter(0, 'idle').find((e) => e.tick === w + f), noGuard = !benter(0, 'guard').some((e) => e.tick >= w && e.tick < w + 40);
+  const okIdle = !!blockAt(w) && ra === w + 1 && !!endIdle && noGuard && bactor(w + f, 0).state === 'idle';
+  record('guard: the flinch follows the button', okHeld && okRel && okIdle, `Grab held: a second punch at ${t2} (3 ticks after the first at ${t1}) in the flinch is blocked too, hp ${hpA} -> ${after.hp}, the flinch starts again and ends in guard at ${t2 + f}; Grab released at ${release} after the block at ${u1}: the second punch at ${u2} lands (hp ${hpB} -> ${landed.hp}, ${landed.state}, invulnerable ${landed.invuln}); released at ${ra} after the block at ${w} with nothing else swinging: the flinch ends in idle at ${w + f}, not guard`,
+    { held, release, lands, endIdle });
+}
+
+// the hero's own states, held to the table
+{
+  const states = ['blade_hit1', 'blade_hit2', 'blade_hit3', 'blade_dash', 'guard', 'guard_flinch'].map((n) => Object.values(DEF).find((d) => d.name === n));
+  const ok = states.every(Boolean) && DEF.GUARD.total === 0 && DEF.GUARD_FLINCH.total === 14 && DEF.BLADE_DASH.active === 13 && enumNames(simH, 'nr_state', 'NR_ST_').slice(-7)[0][0] === 'BLADE_HIT1' && STATE_IDS.BLADE_HIT1 === STATE_IDS.STAGGER + 1;
+  record('blade state table', ok, `the blade's six rows follow the shared ones in the table (${states.map((d) => `${d.name} ${d.total}/${d.startup}/${d.active}`).join(', ')}); every state number before them is what it was`, {});
+}
+
+// the bot drives the blade, Guard included: both players are blades on nr_bot
+{
+  const rel = join(OUT, 'ctl-botblade').replace(`${ROOT}/`, '');
+  const exe = join(ROOT, rel, 'native/games/nr/nr_bot');
+  const b = spawnSync('bash', ['games/nr/tests/build-variant.sh', rel, 'native', '-DNR_BLADE_MASK=3'], { cwd: ROOT, encoding: 'utf8', env: { ...process.env, NINJA_TARGETS: 'nr_bot' } });
+  if (b.status !== 0) throw new Error(`blade bot build: ${(b.stderr || b.stdout).slice(-300)}`);
+  const base = join(OUT, 'botblade'), r = nativeWgpu('nr_bot', base, 2700, { exe, inputDir: join(OUT, 'input') });
+  if (r.status !== 0) throw new Error(`blade bot run: ${(r.stderr || r.stdout || '').slice(-300)}`);
+  const st = readJson(`${base}.json`), ev2 = decode(st), heroes = (e) => e.actor === 0 || e.actor === 1;
+  const ent = (state) => ev2.filter((e) => e.kind === 'ENTER' && heroes(e) && e.a === state).length, bl = ev2.filter((e) => e.kind === 'BLOCK'), hurt = ev2.filter((e) => e.kind === 'HIT' && (e.a === 0 || e.a === 1));
+  const hitsBlocked = bl.every((e) => ev2.some((x) => x.kind === 'ENTER' && x.actor === e.a && x.tick === e.tick && x.a === 'guard_flinch'));
+  const ok = st['nr.actor_hero'].slice(0, 2).join() === '1,1' && st['nr.cleared'] === 1 && st['nr.wave'] === 4 && ent('guard') > 0 && ent('guard_flinch') > 0 && bl.length > 0 && hitsBlocked && ent('blade_hit1') > 0 && ent('blade_hit2') > 0 && ent('blade_hit3') > 0 &&
+    ent('grab') === 0 && ent('throw') === 0 && ent('hit1') === 0 && st['nr.events_dropped'] === 0 && bl.length > hurt.length;
+  record('blade bot', ok, `two blades played by the bot on the waves: all ${st['nr.wave']} waves are cleared (cleared ${st['nr.cleared']}, tick ${st['nr.ticks']}); they chain the sword (hit1 ${ent('blade_hit1')}, hit2 ${ent('blade_hit2')}, hit3 ${ent('blade_hit3')}), enter guard ${ent('guard')} times, ${bl.length} enemy hits are blocked and ${hurt.length} land; no grab, throw or brawler hit is entered (${ent('grab')}, ${ent('throw')}, ${ent('hit1')})`, { blocks: bl.length, landed: hurt.length });
+}
+
 // ── report ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 const lines = events.map((e) => `${String(e.tick).padStart(4)} ${e.kind.padEnd(11)} a${e.actor} ${e.kind === 'ENTER' ? e.a : `${e.a} ${e.b}`}`);
 writeFileSync(join(OUT, 'events.txt'), `${lines.join('\n')}\n`);

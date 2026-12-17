@@ -93,8 +93,11 @@ function findFile(candidates, path) {
   const byName = candidates.filter((p) => basename(p) === basename(path));
   const hits = exact.length ? exact : byName;
   if (hits.length > 1) {
-    const digests = new Set(hits.map((p) => sha256(readFileSync(p))));
-    if (digests.size > 1) throw new KitError(`${path}: ${hits.length} different files by that name under --from (${hits.join(', ')})`);
+    const digests = hits.map((p) => sha256(readFileSync(p)));
+    if (new Set(digests).size > 1) {
+      const listed = hits.map((p, i) => `  ${p}  (sha256 ${digests[i].slice(0, 12)})`).join('\n');
+      throw new KitError(`${path}: ${hits.length} files named ${basename(path)} under --from hold different bytes:\n${listed}\nThe pack ships variants of this file (a hair or eyebrow set for another rig, say), and only one of them is the pin. Copy the one variant you want into a flat folder together with the rest of the kit's files, and run again with --from <that folder>.`);
+    }
   }
   return hits[0];
 }

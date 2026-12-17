@@ -263,6 +263,14 @@
           },
           "color": {
             "type": "string"
+          },
+          "glow": {
+            "type": "boolean",
+            "description": "White in the glow mask (recipe render.glow): the blade. Default false."
+          },
+          "fit": {
+            "type": "boolean",
+            "description": "False keeps the attachment out of the standing-height fit (a held weapon must not shrink the figure). Default true."
           }
         }
       }

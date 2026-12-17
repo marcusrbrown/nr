@@ -1,0 +1,680 @@
+{
+  "schemaVersion": 1,
+  "id": "blade",
+  "title": "Blade fighter (agent draft for owner tuning)",
+  "kitFiles": [
+    {
+      "kit": "universal-animation-library",
+      "path": "UAL1_Standard.glb",
+      "sha256": "69591853d817488edaa8fd9bf8fc1d821eaeaf789f8627b3cd23b41c4ed67997"
+    },
+    {
+      "kit": "universal-animation-library-2",
+      "path": "UAL2_Standard.glb",
+      "sha256": "8cee20ab1bc55130092447e810e26df22dd2803eccc54f52137a7d54d7ab88a8"
+    },
+    {
+      "kit": "universal-base-characters",
+      "path": "Superhero_Female_FullBody.bin",
+      "sha256": "3a8220a485b33d05d879115a50697728b45a151781106033afb8b8c243fca208"
+    },
+    {
+      "kit": "universal-base-characters",
+      "path": "Superhero_Female_FullBody.gltf",
+      "sha256": "adedf28000a0716f689b009a70314506fc62f827498f77ba852acb5610f3f3f4"
+    },
+    {
+      "kit": "universal-base-characters",
+      "path": "Hair_Buns.bin",
+      "sha256": "811606cc84f0bfdefa2e6f1396f3d94c35138308a96d78a4f447b2e7dfc6ed6c"
+    },
+    {
+      "kit": "universal-base-characters",
+      "path": "Hair_Buns.gltf",
+      "sha256": "cbdd6f509ec8f1021361b53da6fa1a077b95762ebc8bc2d8acae59bb0cb263c1"
+    },
+    {
+      "kit": "universal-base-characters",
+      "path": "Eyebrows_Female.bin",
+      "sha256": "7a450832ca276c3d8299acaf78cd83c53b4290d79375c85266286ef617932e46"
+    },
+    {
+      "kit": "universal-base-characters",
+      "path": "Eyebrows_Female.gltf",
+      "sha256": "ec294eb3dbe1b2027090e336255fa34ade5f2182c8964530404f3af7ad45939e"
+    }
+  ],
+  "models": {
+    "body": {
+      "kit": "universal-base-characters",
+      "path": "Superhero_Female_FullBody.gltf",
+      "mesh": "Superhero_Female",
+      "extras": {
+        "Eyes": "eyes"
+      }
+    },
+    "animations": [
+      {
+        "kit": "universal-animation-library",
+        "path": "UAL1_Standard.glb"
+      },
+      {
+        "kit": "universal-animation-library-2",
+        "path": "UAL2_Standard.glb"
+      }
+    ],
+    "hair": [
+      {
+        "kit": "universal-base-characters",
+        "path": "Hair_Buns.gltf",
+        "mesh": "Hair_Buns",
+        "color": "hair"
+      },
+      {
+        "kit": "universal-base-characters",
+        "path": "Eyebrows_Female.gltf",
+        "mesh": "Eyebrows_Female",
+        "color": "brow"
+      }
+    ]
+  },
+  "body": {
+    "standingHeightPx": 128,
+    "widthScale": 1,
+    "depthScale": 1,
+    "headScale": 1,
+    "handScale": 1
+  },
+  "palette": {
+    "default": "#ff00ff",
+    "skin": "#e2a67f",
+    "hair": "#ff2bd6",
+    "eyes": "#0b0d14",
+    "brow": "#2a1620",
+    "suit": "#161a33",
+    "suitHi": "#2b3270",
+    "trim": "#ff2bd6",
+    "glove": "#ff2bd6",
+    "trousers": "#1b1f3d",
+    "skirt": "#2b3270",
+    "boots": "#0b0c14",
+    "belt": "#0e1022",
+    "pad": "#3a4290",
+    "hilt": "#12142a",
+    "blade": "#ffc4f4"
+  },
+  "defaultColor": "default",
+  "regions": [
+    {
+      "name": "head",
+      "color": "skin",
+      "bones": [
+        "Head",
+        "neck_01"
+      ]
+    },
+    {
+      "name": "gloves",
+      "color": "glove",
+      "bones": [
+        "hand_*",
+        "index_*",
+        "middle_*",
+        "pinky_*",
+        "ring_*",
+        "thumb_*"
+      ]
+    },
+    {
+      "name": "forearms",
+      "color": "skin",
+      "bones": [
+        "lowerarm_*"
+      ]
+    },
+    {
+      "name": "sneakers",
+      "color": "trim",
+      "bones": [
+        "foot_*",
+        "ball_*"
+      ]
+    },
+    {
+      "name": "boot-shafts",
+      "color": "boots",
+      "bones": [
+        "calf_*"
+      ],
+      "heightRange": [
+        0,
+        0.22
+      ]
+    },
+    {
+      "name": "yoke",
+      "color": "suitHi",
+      "bones": [
+        "spine_03",
+        "clavicle_*"
+      ]
+    },
+    {
+      "name": "suit",
+      "color": "suit",
+      "bones": [
+        "spine_*",
+        "upperarm_*"
+      ]
+    },
+    {
+      "name": "trousers",
+      "color": "trousers",
+      "bones": [
+        "pelvis",
+        "thigh_*",
+        "calf_*"
+      ]
+    }
+  ],
+  "attachments": [
+    {
+      "id": "belt",
+      "shape": "cylinder",
+      "bone": "pelvis",
+      "offset": [
+        0,
+        -0.016,
+        0.075
+      ],
+      "size": [
+        0.33,
+        0.24,
+        0.06
+      ],
+      "color": "belt"
+    },
+    {
+      "id": "buckle",
+      "shape": "box",
+      "bone": "pelvis",
+      "offset": [
+        0,
+        -0.135,
+        0.075
+      ],
+      "size": [
+        0.07,
+        0.03,
+        0.055
+      ],
+      "color": "trim"
+    },
+    {
+      "id": "hip-skirt",
+      "shape": "cylinder",
+      "bone": "pelvis",
+      "offset": [
+        0,
+        -0.01,
+        -0.06
+      ],
+      "size": [
+        0.43,
+        0.31,
+        0.15
+      ],
+      "color": "skirt"
+    },
+    {
+      "id": "pauldron-l",
+      "shape": "sphere",
+      "bone": "upperarm_l",
+      "offset": [
+        0.02,
+        0.015,
+        0.045
+      ],
+      "size": [
+        0.18,
+        0.17,
+        0.11
+      ],
+      "color": "trim"
+    },
+    {
+      "id": "bracer-r",
+      "shape": "cylinder",
+      "bone": "lowerarm_r",
+      "offset": [
+        -0.1,
+        0,
+        0
+      ],
+      "rotationDeg": [
+        0,
+        90,
+        0
+      ],
+      "size": [
+        0.085,
+        0.085,
+        0.17
+      ],
+      "color": "trim"
+    },
+    {
+      "id": "knee-r",
+      "shape": "box",
+      "bone": "calf_r",
+      "offset": [
+        0,
+        -0.005,
+        0
+      ],
+      "size": [
+        0.14,
+        0.17,
+        0.08
+      ],
+      "color": "pad"
+    },
+    {
+      "id": "knee-l",
+      "shape": "box",
+      "bone": "calf_l",
+      "offset": [
+        0,
+        -0.005,
+        0
+      ],
+      "size": [
+        0.14,
+        0.17,
+        0.08
+      ],
+      "color": "pad"
+    },
+    {
+      "id": "hilt",
+      "shape": "cylinder",
+      "bone": "hand_r",
+      "offset": [
+        -0.0547,
+        0.0193,
+        -0.0299
+      ],
+      "rotationDeg": [
+        90.344,
+        0,
+        -15.48
+      ],
+      "size": [
+        0.05,
+        0.05,
+        0.16
+      ],
+      "color": "hilt",
+      "fit": false
+    },
+    {
+      "id": "pommel",
+      "shape": "sphere",
+      "bone": "hand_r",
+      "offset": [
+        -0.0293,
+        0.1108,
+        -0.0293
+      ],
+      "rotationDeg": [
+        90.344,
+        0,
+        -15.48
+      ],
+      "size": [
+        0.07,
+        0.07,
+        0.07
+      ],
+      "color": "trim",
+      "fit": false
+    },
+    {
+      "id": "guard",
+      "shape": "box",
+      "bone": "hand_r",
+      "offset": [
+        -0.0787,
+        -0.0675,
+        -0.0304
+      ],
+      "rotationDeg": [
+        90.344,
+        0,
+        -15.48
+      ],
+      "size": [
+        0.04,
+        0.27,
+        0.035
+      ],
+      "color": "trim",
+      "fit": false
+    },
+    {
+      "id": "blade",
+      "shape": "box",
+      "bone": "hand_r",
+      "offset": [
+        -0.1901,
+        -0.4698,
+        -0.0329
+      ],
+      "rotationDeg": [
+        90.344,
+        0,
+        -15.48
+      ],
+      "size": [
+        0.03,
+        0.085,
+        0.8
+      ],
+      "color": "blade",
+      "fit": false,
+      "glow": true
+    },
+    {
+      "id": "blade-tip",
+      "shape": "cone",
+      "bone": "hand_r",
+      "offset": [
+        -0.3129,
+        -0.9131,
+        -0.0357
+      ],
+      "rotationDeg": [
+        90.344,
+        0,
+        -15.48
+      ],
+      "size": [
+        0.03,
+        0.085,
+        0.12
+      ],
+      "color": "blade",
+      "fit": false,
+      "glow": true
+    }
+  ],
+  "pose": {
+    "fitClip": "idle",
+    "anchor": "pelvis-xy",
+    "pinRoot": true,
+    "facing": "east",
+    "note": "Sprites are rendered facing east; the game mirrors them for west about the plane origin. The sword is skinned to hand_r, the hand the kit's sword clips grip with (its fingers stay curled in every Sword_* action while hand_l's open; hand_r also reaches furthest in the strikes), so it stays in her hand in every clip, walk, hurt and knockdown included. Its parts are fit:false: the standing height is the body and hair, not the sword. handScale stays 1 because the sword is skinned to the hand and would scale with it."
+  },
+  "clips": {
+    "idle": {
+      "status": "exact",
+      "ready": true,
+      "loop": true,
+      "segments": [
+        {
+          "action": "Sword_Idle",
+          "start": 0,
+          "end": 40
+        }
+      ],
+      "proposal": {
+        "frames": 8,
+        "ms": 210
+      }
+    },
+    "walk": {
+      "status": "exact",
+      "ready": true,
+      "loop": true,
+      "segments": [
+        {
+          "action": "Walk_Loop",
+          "start": 0,
+          "end": 32
+        }
+      ],
+      "proposal": {
+        "frames": 8,
+        "ms": 120
+      }
+    },
+    "run": {
+      "status": "exact",
+      "ready": true,
+      "loop": true,
+      "segments": [
+        {
+          "action": "Jog_Fwd_Loop",
+          "start": 0,
+          "end": 22.4
+        }
+      ],
+      "proposal": {
+        "frames": 8,
+        "ms": 90
+      }
+    },
+    "hit1": {
+      "status": "exact",
+      "ready": true,
+      "loop": false,
+      "segments": [
+        {
+          "action": "Sword_Regular_A",
+          "start": 0,
+          "end": 10.4
+        },
+        {
+          "action": "Sword_Regular_A_Rec",
+          "start": 0,
+          "end": 14
+        }
+      ],
+      "proposal": {
+        "frames": 9,
+        "ms": 60
+      }
+    },
+    "hit2": {
+      "status": "exact",
+      "ready": true,
+      "loop": false,
+      "segments": [
+        {
+          "action": "Sword_Regular_B",
+          "start": 0,
+          "end": 12.8
+        },
+        {
+          "action": "Sword_Regular_B_Rec",
+          "start": 0,
+          "end": 14
+        }
+      ],
+      "proposal": {
+        "frames": 9,
+        "ms": 60
+      }
+    },
+    "hit3": {
+      "status": "exact",
+      "ready": true,
+      "loop": false,
+      "segments": [
+        {
+          "action": "Sword_Regular_C",
+          "start": 0,
+          "end": 48
+        }
+      ],
+      "proposal": {
+        "frames": 12,
+        "ms": 70
+      }
+    },
+    "jump": {
+      "status": "exact",
+      "ready": true,
+      "loop": false,
+      "segments": [
+        {
+          "action": "Jump_Start",
+          "start": 0,
+          "end": 32
+        },
+        {
+          "action": "Jump_Loop",
+          "start": 0,
+          "end": 60
+        },
+        {
+          "action": "Jump_Land",
+          "start": 0,
+          "end": 30.4
+        }
+      ],
+      "proposal": {
+        "frames": 6,
+        "ms": 100
+      }
+    },
+    "hurt": {
+      "status": "exact",
+      "ready": true,
+      "loop": false,
+      "segments": [
+        {
+          "action": "Hit_Chest",
+          "start": 0,
+          "end": 8
+        }
+      ],
+      "proposal": {
+        "frames": 4,
+        "ms": 80
+      }
+    },
+    "knockdown": {
+      "status": "exact",
+      "ready": true,
+      "loop": false,
+      "segments": [
+        {
+          "action": "Hit_Knockback",
+          "start": 0,
+          "end": 20
+        }
+      ],
+      "proposal": {
+        "frames": 8,
+        "ms": 90
+      }
+    },
+    "getup": {
+      "status": "exact",
+      "ready": true,
+      "loop": false,
+      "segments": [
+        {
+          "action": "LayToIdle",
+          "start": 0,
+          "end": 36.8
+        }
+      ],
+      "proposal": {
+        "frames": 6,
+        "ms": 90
+      }
+    },
+    "dash": {
+      "status": "exact",
+      "ready": true,
+      "loop": false,
+      "segments": [
+        {
+          "action": "Sword_Dash",
+          "start": 0,
+          "end": 37.6
+        }
+      ],
+      "proposal": {
+        "frames": 8,
+        "ms": 55
+      }
+    },
+    "guard": {
+      "status": "exact",
+      "ready": true,
+      "loop": false,
+      "segments": [
+        {
+          "action": "Sword_Block",
+          "start": 0,
+          "end": 16
+        }
+      ],
+      "proposal": {
+        "frames": 6,
+        "ms": 70
+      }
+    },
+    "guard_hit": {
+      "status": "substitute",
+      "ready": true,
+      "loop": false,
+      "segments": [
+        {
+          "action": "Sword_Block",
+          "start": 4,
+          "end": 12
+        }
+      ],
+      "proposal": {
+        "frames": 4,
+        "ms": 60
+      }
+    },
+    "special_knockback": {
+      "status": "substitute",
+      "ready": true,
+      "loop": false,
+      "segments": [
+        {
+          "action": "Sword_Heavy_Combo",
+          "start": 30,
+          "end": 60
+        }
+      ],
+      "proposal": {
+        "frames": 9,
+        "ms": 70
+      }
+    },
+    "special_dash": {
+      "status": "substitute",
+      "ready": true,
+      "loop": false,
+      "segments": [
+        {
+          "action": "Sword_Attack",
+          "start": 4,
+          "end": 28
+        }
+      ],
+      "proposal": {
+        "frames": 8,
+        "ms": 60
+      }
+    }
+  }
+}

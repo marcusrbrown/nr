@@ -53,9 +53,22 @@ static bool fail(nr_json *root, nr_atlas *a, const char *why) {
   nr_json_free(root);
   free(a->geom);
   free(a->geom_flip);
+  free(a->frame_page);
   a->geom = NULL;
   a->geom_flip = NULL;
+  a->frame_page = NULL;
   return false;
+}
+
+static t3_material *page_material(t3_texture *albedo, t3_texture *nrm, const t3_material *like) {
+  t3_material *m = t3_mesh_standard_material_new(0xffffff);
+  m->metalness = 0.0f;
+  m->roughness = 1.0f;
+  t3_material_set_map(m, albedo);
+  t3_material_set_texture(m, T3_NORMAL_MAP, nrm);
+  m->normal_scale = like ? like->normal_scale : (t3_vec2){ 1.0f, 1.0f };
+  m->alpha_test = like ? like->alpha_test : 0.5f;
+  return m;
 }
 
 bool nr_atlas_load(nr_atlas *a, const char *name, float pixels_per_unit, bool flat_normals) {
@@ -67,11 +80,17 @@ bool nr_atlas_load(nr_atlas *a, const char *name, float pixels_per_unit, bool fl
 
   const nr_json *cell = nr_json_get(root, "cell"), *pages = nr_json_get(root, "pages"), *frames = nr_json_get(root, "frames"), *clips = nr_json_get(root, "clips");
   if (!cell || !pages || !frames || !clips) return fail(root, a, "the manifest has no cell, pages, frames or clips");
-  if (pages->count != 1) return fail(root, a, "the manifest has more than one page: this loader reads one sheet pair per character");
+  if (pages->count < 1 || pages->count > NR_MAX_PAGES) return fail(root, a, "the manifest has no page or more than NR_MAX_PAGES");
   a->cell_w = (int)nr_json_num(nr_json_get(cell, "width"), 0);
   a->cell_h = (int)nr_json_num(nr_json_get(cell, "height"), 0);
-  int page_w = (int)nr_json_num(nr_json_get(pages->kid[0], "width"), 0), page_h = (int)nr_json_num(nr_json_get(pages->kid[0], "height"), 0);
-  if (a->cell_w <= 0 || a->cell_h <= 0 || page_w <= 0 || page_h <= 0) return fail(root, a, "the manifest has no sizes");
+  int page_w[NR_MAX_PAGES], page_h[NR_MAX_PAGES];
+  a->page_count = pages->count;
+  for (int p = 0; p < pages->count; p++) {
+    page_w[p] = (int)nr_json_num(nr_json_get(pages->kid[p], "width"), 0);
+    page_h[p] = (int)nr_json_num(nr_json_get(pages->kid[p], "height"), 0);
+    if (page_w[p] <= 0 || page_h[p] <= 0 || (int)nr_json_num(nr_json_get(pages->kid[p], "index"), -1) != p) return fail(root, a, "a page has no size or is out of order");
+  }
+  if (a->cell_w <= 0 || a->cell_h <= 0) return fail(root, a, "the manifest has no sizes");
   if (frames->count < 1) return fail(root, a, "the manifest has no frames");
   a->frame_count = frames->count;
   a->width = (float)a->cell_w / pixels_per_unit;
@@ -94,36 +113,38 @@ bool nr_atlas_load(nr_atlas *a, const char *name, float pixels_per_unit, bool fl
     if (o->count < 1 || o->first < 0 || o->first + o->count > a->frame_count || o->ms < 1) return fail(root, a, "a clip's frame range or duration is invalid");
   }
 
-  char colour[96], normal[96];
-  const char *colour_file = nr_json_str(nr_json_get(nr_json_get(pages->kid[0], "colour"), "file"));
-  const char *normal_file = nr_json_str(nr_json_get(nr_json_get(pages->kid[0], "normal"), "file"));
-  snprintf(colour, sizeof colour, "atlases/%s", colour_file ? colour_file : "");
-  snprintf(normal, sizeof normal, "atlases/%s", normal_file ? normal_file : "");
-  t3_texture *albedo = load_sheet(colour, T3_SRGB_COLOR_SPACE);
-  t3_texture *nrm = flat_normals ? (albedo ? flat_normal_texture(albedo->width, albedo->height) : NULL) : load_sheet(normal, T3_NO_COLOR_SPACE);
-  if (!albedo || !nrm) return fail(root, a, "a sheet could not be loaded");
-  if (albedo->width != page_w || albedo->height != page_h || nrm->width != page_w || nrm->height != page_h) return fail(root, a, "a sheet's size differs from the manifest's page");
-
-  a->material = t3_mesh_standard_material_new(0xffffff);
-  a->material->metalness = 0.0f;
-  a->material->roughness = 1.0f;
-  t3_material_set_map(a->material, albedo);
-  t3_material_set_texture(a->material, T3_NORMAL_MAP, nrm);
-  a->material->normal_scale = (t3_vec2){ 1.0f, 1.0f };
-  a->material->alpha_test = 0.5f;
+  /* one material per page: the page's colour sheet and normal sheet */
+  for (int p = 0; p < pages->count; p++) {
+    char colour[96], normal[96];
+    const char *colour_file = nr_json_str(nr_json_get(nr_json_get(pages->kid[p], "colour"), "file"));
+    const char *normal_file = nr_json_str(nr_json_get(nr_json_get(pages->kid[p], "normal"), "file"));
+    const char *glow_file = nr_json_str(nr_json_get(nr_json_get(pages->kid[p], "glow"), "file"));
+    snprintf(colour, sizeof colour, "atlases/%s", colour_file ? colour_file : "");
+    snprintf(normal, sizeof normal, "atlases/%s", normal_file ? normal_file : "");
+    snprintf(a->glow_file[p], sizeof a->glow_file[p], "%s", glow_file ? glow_file : "");
+    t3_texture *albedo = load_sheet(colour, T3_SRGB_COLOR_SPACE);
+    t3_texture *nrm = flat_normals ? (albedo ? flat_normal_texture(albedo->width, albedo->height) : NULL) : load_sheet(normal, T3_NO_COLOR_SPACE);
+    if (!albedo || !nrm) return fail(root, a, "a sheet could not be loaded");
+    if (albedo->width != page_w[p] || albedo->height != page_h[p] || nrm->width != page_w[p] || nrm->height != page_h[p]) return fail(root, a, "a sheet's size differs from the manifest's page");
+    a->page_material[p] = page_material(albedo, nrm, NULL);
+  }
+  a->material = a->page_material[0];
 
   a->geom = calloc((size_t)a->frame_count, sizeof *a->geom);
   a->geom_flip = calloc((size_t)a->frame_count, sizeof *a->geom_flip);
+  a->frame_page = calloc((size_t)a->frame_count, sizeof *a->frame_page);
   for (int i = 0; i < a->frame_count; i++) {
     const nr_json *f = frames->kid[i];
     const nr_json *r = nr_json_get(f, "rect");
-    if (!r || (int)nr_json_num(nr_json_get(f, "page"), -1) != 0) return fail(root, a, "a frame has no rect or is not on page 0");
+    int page = (int)nr_json_num(nr_json_get(f, "page"), -1);
+    if (!r || page < 0 || page >= a->page_count) return fail(root, a, "a frame has no rect or is on no page");
     float x = (float)nr_json_num(nr_json_get(r, "x"), 0), y = (float)nr_json_num(nr_json_get(r, "y"), 0), w = (float)nr_json_num(nr_json_get(r, "w"), 0), h = (float)nr_json_num(nr_json_get(r, "h"), 0);
-    if (w != (float)a->cell_w || h != (float)a->cell_h || x < 0 || y < 0 || x + w > (float)page_w || y + h > (float)page_h) return fail(root, a, "a frame's rect is not a cell inside its page");
+    if (w != (float)a->cell_w || h != (float)a->cell_h || x < 0 || y < 0 || x + w > (float)page_w[page] || y + h > (float)page_h[page]) return fail(root, a, "a frame's rect is not a cell inside its page");
+    a->frame_page[i] = page;
     t3_geometry *g = t3_plane_geometry_new(a->width, a->height, 1, 1);
     /* vertices: top-left, top-right, bottom-left, bottom-right; v runs up the texture */
-    float u0 = x / (float)page_w, u1 = (x + w) / (float)page_w;
-    float v0 = 1.0f - y / (float)page_h, v1 = 1.0f - (y + h) / (float)page_h;
+    float u0 = x / (float)page_w[page], u1 = (x + w) / (float)page_w[page];
+    float v0 = 1.0f - y / (float)page_h[page], v1 = 1.0f - (y + h) / (float)page_h[page];
     float *uv = t3_attribute_f32(g->attributes[T3_ATTR_UV]);
     uv[0] = u0; uv[1] = v0;
     uv[2] = u1; uv[3] = v0;
@@ -142,23 +163,61 @@ bool nr_atlas_load(nr_atlas *a, const char *name, float pixels_per_unit, bool fl
   return true;
 }
 
-bool nr_atlas_variant(nr_atlas *v, const nr_atlas *base, const char *colour_file) {
+bool nr_atlas_variant(nr_atlas *v, const nr_atlas *base, const char *name) {
   *v = *base;
-  t3_texture *albedo = load_sheet(colour_file, T3_SRGB_COLOR_SPACE);
-  if (!albedo) return false;
-  t3_texture *nrm = base->material->normal_map;
-  if (!nrm || albedo->width != nrm->width || albedo->height != nrm->height) {
-    cw_error("anim: %s is not the size of the atlas's sheets", colour_file);
+  char path[96];
+  snprintf(path, sizeof path, "atlases/%s.json", name);
+  nr_json *root = nr_json_load(path, "anim");
+  if (!root) return false;
+  const nr_json *pages = nr_json_get(root, "pages");
+  if (!pages || pages->count != base->page_count) {
+    cw_error("anim: %s has %d page(s), the atlas %d", path, pages ? pages->count : 0, base->page_count);
+    nr_json_free(root);
     return false;
   }
-  v->material = t3_mesh_standard_material_new(0xffffff);
-  v->material->metalness = 0.0f;
-  v->material->roughness = 1.0f;
-  t3_material_set_map(v->material, albedo);
-  t3_material_set_texture(v->material, T3_NORMAL_MAP, nrm);
-  v->material->normal_scale = base->material->normal_scale;
-  v->material->alpha_test = base->material->alpha_test;
+  for (int p = 0; p < pages->count; p++) {
+    char colour[96];
+    const char *colour_file = nr_json_str(nr_json_get(nr_json_get(pages->kid[p], "colour"), "file"));
+    snprintf(colour, sizeof colour, "atlases/%s", colour_file ? colour_file : "");
+    t3_texture *albedo = load_sheet(colour, T3_SRGB_COLOR_SPACE);
+    t3_texture *nrm = base->page_material[p]->normal_map;
+    if (!albedo || !nrm || albedo->width != nrm->width || albedo->height != nrm->height) {
+      cw_error("anim: %s is not the size of the atlas's page %d", colour, p);
+      nr_json_free(root);
+      return false;
+    }
+    v->page_material[p] = page_material(albedo, nrm, base->page_material[p]);
+  }
+  v->material = v->page_material[0];
+  nr_json_free(root);
   return true;
+}
+
+bool nr_atlas_load_glow(nr_atlas *a) {
+  for (int p = 0; p < a->page_count; p++) {
+    char path[96];
+    snprintf(path, sizeof path, "atlases/%s", a->glow_file[p]);
+    if (!a->glow_file[p][0]) {
+      cw_error("anim: page %d has no glow sheet", p);
+      return false;
+    }
+    a->glow_map[p] = load_sheet(path, T3_SRGB_COLOR_SPACE);
+    if (!a->glow_map[p] || a->glow_map[p]->width != a->page_material[p]->map->width || a->glow_map[p]->height != a->page_material[p]->map->height) {
+      cw_error("anim: %s is not the size of the atlas's page %d", path, p);
+      return false;
+    }
+  }
+  return true;
+}
+
+t3_material *nr_atlas_glow_material(const nr_atlas *a, int page, uint32_t color) {
+  t3_material *m = t3_mesh_basic_material_new(color);
+  t3_material_set_map(m, a->glow_map[page]);
+  m->alpha_test = 0.5f;
+  m->blending = T3_ADDITIVE_BLENDING;
+  m->transparent = true;
+  m->depth_write = false;
+  return m;
 }
 
 t3_geometry *nr_atlas_geometry(const nr_atlas *a, int frame, bool flip) { return flip ? a->geom_flip[frame] : a->geom[frame]; }
@@ -203,6 +262,24 @@ const nr_clip_slot nr_heavy_clips[NR_HEAVY_CLIP_COUNT] = {
   [NR_HEAVY_ATTACK] = { "attack", false },
   [NR_HEAVY_HURT] = { "hurt", false },
   [NR_HEAVY_STAGGER] = { "stagger", false },
+};
+
+const nr_clip_slot nr_blade_clips[NR_BLADE_CLIP_COUNT] = {
+  [NR_BLADE_IDLE] = { "idle", false },
+  [NR_BLADE_WALK] = { "walk", false },
+  [NR_BLADE_RUN] = { "run", false },
+  [NR_BLADE_HIT1] = { "hit1", false },
+  [NR_BLADE_HIT2] = { "hit2", false },
+  [NR_BLADE_HIT3] = { "hit3", false },
+  [NR_BLADE_JUMP] = { "jump", false },
+  [NR_BLADE_HURT] = { "hurt", false },
+  [NR_BLADE_KNOCKDOWN] = { "knockdown", false },
+  [NR_BLADE_GETUP] = { "getup", false },
+  [NR_BLADE_DASH] = { "dash", false },
+  [NR_BLADE_GUARD] = { "guard", false },
+  [NR_BLADE_GUARD_HIT] = { "guard_hit", false },
+  [NR_BLADE_SPECIAL_KNOCKBACK] = { "special_knockback", false },
+  [NR_BLADE_SPECIAL_DASH] = { "special_dash", false },
 };
 
 bool nr_clips_resolve(const nr_atlas *a, const nr_clip_slot *table, int count, int *index_out) {

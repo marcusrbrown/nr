@@ -1,0 +1,543 @@
+{
+  "hosts": {
+    "native": "native binary on WebGPU (Dawn on Metal, offscreen)",
+    "cart": "build/cart-wgpu in headless Chromium on WebGPU"
+  },
+  "size": [
+    1920,
+    1080
+  ],
+  "captures": 6,
+  "set": [
+    {
+      "name": "blade-p1-idle-light",
+      "what": "the blade alone, player 1 (magenta), idle under the amber neon alone",
+      "app": "nr",
+      "input": "the solo script (look-set.mjs SOLO) on pad 1",
+      "build": "arena/lights.json: magenta and cyan intensity 0",
+      "tick": 80,
+      "file": "blade-p1-idle-light.png",
+      "facts": {
+        "nr.phase": 1,
+        "nr.players": 1,
+        "nr.actor_present": [
+          1,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "nr.actor_hero": [
+          1,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "nr.glow_on": [
+          1,
+          0
+        ],
+        "nr.slash_on": [
+          0,
+          0
+        ],
+        "nr.actor_kind": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "nr.actor_state": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "nr.actor_state_tick": [
+          50,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "nr.hero_frame": [
+          3,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "nr.light_intensity": [
+          0,
+          0,
+          22.609947204589844,
+          0
+        ]
+      },
+      "nativeMissing": 0,
+      "cartMissing": 0,
+      "cartVsNative": {
+        "sameSize": true,
+        "width": 1920,
+        "height": 1080,
+        "identical": true,
+        "differingPixels": 0,
+        "maxChannelDiff": 0,
+        "simStateEqual": true,
+        "fieldsCompared": 51,
+        "fxStateEqual": true,
+        "fxFieldsCompared": 4
+      }
+    },
+    {
+      "name": "blade-p1-combo",
+      "what": "the blade alone, player 1 (magenta), hit 2 of the sword combo (state tick 8, frame 35) beside grunt 2 in its knockdown",
+      "app": "nr",
+      "input": "the solo script (look-set.mjs SOLO) on pad 1",
+      "tick": 168,
+      "file": "blade-p1-combo.png",
+      "facts": {
+        "nr.phase": 1,
+        "nr.players": 1,
+        "nr.actor_present": [
+          1,
+          0,
+          1,
+          1,
+          1,
+          0
+        ],
+        "nr.actor_hero": [
+          1,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "nr.glow_on": [
+          1,
+          0
+        ],
+        "nr.slash_on": [
+          1,
+          0
+        ],
+        "nr.actor_kind": [
+          0,
+          0,
+          2,
+          2,
+          2,
+          0
+        ],
+        "nr.actor_state": [
+          23,
+          0,
+          11,
+          10,
+          1,
+          0
+        ],
+        "nr.actor_state_tick": [
+          8,
+          0,
+          3,
+          0,
+          1,
+          0
+        ],
+        "nr.hero_frame": [
+          35,
+          0,
+          18,
+          14,
+          4,
+          0
+        ],
+        "nr.light_intensity": [
+          23.27314567565918,
+          27.06476593017578,
+          25.13973617553711,
+          0
+        ]
+      },
+      "nativeMissing": 0,
+      "cartMissing": 0,
+      "cartVsNative": {
+        "sameSize": true,
+        "width": 1920,
+        "height": 1080,
+        "identical": true,
+        "differingPixels": 0,
+        "maxChannelDiff": 0,
+        "simStateEqual": true,
+        "fieldsCompared": 51,
+        "fxStateEqual": true,
+        "fxFieldsCompared": 4
+      }
+    },
+    {
+      "name": "blade-p1-guard",
+      "what": "the blade alone, player 1 (magenta), holding Guard",
+      "app": "nr",
+      "input": "the solo script (look-set.mjs SOLO) on pad 1",
+      "tick": 100,
+      "file": "blade-p1-guard.png",
+      "facts": {
+        "nr.phase": 1,
+        "nr.players": 1,
+        "nr.actor_present": [
+          1,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "nr.actor_hero": [
+          1,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "nr.glow_on": [
+          1,
+          0
+        ],
+        "nr.slash_on": [
+          0,
+          0
+        ],
+        "nr.actor_kind": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "nr.actor_state": [
+          26,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "nr.actor_state_tick": [
+          8,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "nr.hero_frame": [
+          87,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "nr.light_intensity": [
+          27.125110626220703,
+          27.43379020690918,
+          27.37921905517578,
+          0
+        ]
+      },
+      "nativeMissing": 0,
+      "cartMissing": 0,
+      "cartVsNative": {
+        "sameSize": true,
+        "width": 1920,
+        "height": 1080,
+        "identical": true,
+        "differingPixels": 0,
+        "maxChannelDiff": 0,
+        "simStateEqual": true,
+        "fieldsCompared": 51,
+        "fxStateEqual": true,
+        "fxFieldsCompared": 4
+      }
+    },
+    {
+      "name": "blade-p2-idle-light",
+      "what": "the blade alone, player 2 (cyan), idle under the amber neon alone",
+      "app": "nr",
+      "input": "the solo script (look-set.mjs SOLO) on pad 2",
+      "build": "arena/lights.json: magenta and cyan intensity 0",
+      "tick": 80,
+      "file": "blade-p2-idle-light.png",
+      "facts": {
+        "nr.phase": 1,
+        "nr.players": 1,
+        "nr.actor_present": [
+          0,
+          1,
+          0,
+          0,
+          0,
+          0
+        ],
+        "nr.actor_hero": [
+          0,
+          1,
+          0,
+          0,
+          0,
+          0
+        ],
+        "nr.glow_on": [
+          0,
+          1
+        ],
+        "nr.slash_on": [
+          0,
+          0
+        ],
+        "nr.actor_kind": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "nr.actor_state": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "nr.actor_state_tick": [
+          0,
+          50,
+          0,
+          0,
+          0,
+          0
+        ],
+        "nr.hero_frame": [
+          0,
+          3,
+          0,
+          0,
+          0,
+          0
+        ],
+        "nr.light_intensity": [
+          0,
+          0,
+          22.609947204589844,
+          0
+        ]
+      },
+      "nativeMissing": 0,
+      "cartMissing": 0,
+      "cartVsNative": {
+        "sameSize": true,
+        "width": 1920,
+        "height": 1080,
+        "identical": true,
+        "differingPixels": 0,
+        "maxChannelDiff": 0,
+        "simStateEqual": true,
+        "fieldsCompared": 51,
+        "fxStateEqual": true,
+        "fxFieldsCompared": 4
+      }
+    },
+    {
+      "name": "blade-p2-combo",
+      "what": "the blade alone, player 2 (cyan), hit 2 of the sword combo (state tick 8, frame 35) beside grunt 2 in its knockdown",
+      "app": "nr",
+      "input": "the solo script (look-set.mjs SOLO) on pad 2",
+      "tick": 168,
+      "file": "blade-p2-combo.png",
+      "facts": {
+        "nr.phase": 1,
+        "nr.players": 1,
+        "nr.actor_present": [
+          0,
+          1,
+          1,
+          1,
+          1,
+          0
+        ],
+        "nr.actor_hero": [
+          0,
+          1,
+          0,
+          0,
+          0,
+          0
+        ],
+        "nr.glow_on": [
+          0,
+          1
+        ],
+        "nr.slash_on": [
+          0,
+          1
+        ],
+        "nr.actor_kind": [
+          0,
+          0,
+          2,
+          2,
+          2,
+          0
+        ],
+        "nr.actor_state": [
+          0,
+          23,
+          11,
+          1,
+          1,
+          0
+        ],
+        "nr.actor_state_tick": [
+          0,
+          8,
+          3,
+          24,
+          1,
+          0
+        ],
+        "nr.hero_frame": [
+          0,
+          35,
+          18,
+          6,
+          4,
+          0
+        ],
+        "nr.light_intensity": [
+          23.27314567565918,
+          27.06476593017578,
+          25.13973617553711,
+          0
+        ]
+      },
+      "nativeMissing": 0,
+      "cartMissing": 0,
+      "cartVsNative": {
+        "sameSize": true,
+        "width": 1920,
+        "height": 1080,
+        "identical": true,
+        "differingPixels": 0,
+        "maxChannelDiff": 0,
+        "simStateEqual": true,
+        "fieldsCompared": 51,
+        "fxStateEqual": true,
+        "fxFieldsCompared": 4
+      }
+    },
+    {
+      "name": "blade-p2-guard",
+      "what": "the blade alone, player 2 (cyan), holding Guard",
+      "app": "nr",
+      "input": "the solo script (look-set.mjs SOLO) on pad 2",
+      "tick": 100,
+      "file": "blade-p2-guard.png",
+      "facts": {
+        "nr.phase": 1,
+        "nr.players": 1,
+        "nr.actor_present": [
+          0,
+          1,
+          0,
+          0,
+          0,
+          0
+        ],
+        "nr.actor_hero": [
+          0,
+          1,
+          0,
+          0,
+          0,
+          0
+        ],
+        "nr.glow_on": [
+          0,
+          1
+        ],
+        "nr.slash_on": [
+          0,
+          0
+        ],
+        "nr.actor_kind": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "nr.actor_state": [
+          0,
+          26,
+          0,
+          0,
+          0,
+          0
+        ],
+        "nr.actor_state_tick": [
+          0,
+          8,
+          0,
+          0,
+          0,
+          0
+        ],
+        "nr.hero_frame": [
+          0,
+          87,
+          0,
+          0,
+          0,
+          0
+        ],
+        "nr.light_intensity": [
+          27.125110626220703,
+          27.43379020690918,
+          27.37921905517578,
+          0
+        ]
+      },
+      "nativeMissing": 0,
+      "cartMissing": 0,
+      "cartVsNative": {
+        "sameSize": true,
+        "width": 1920,
+        "height": 1080,
+        "identical": true,
+        "differingPixels": 0,
+        "maxChannelDiff": 0,
+        "simStateEqual": true,
+        "fieldsCompared": 51,
+        "fxStateEqual": true,
+        "fxFieldsCompared": 4
+      }
+    }
+  ]
+}

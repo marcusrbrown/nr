@@ -115,7 +115,7 @@ flowchart LR
 
 ## Implementation Units
 
-- [ ] **Unit 1: Kit tool message and blade profile with first clips**
+- [x] **Unit 1: Kit tool message and blade profile with first clips**
 
 **Goal:** Clarify the same-basename pin error, add the blade profile with the generated sword and neon retexture, and render idle and walk in both accents.
 
@@ -142,7 +142,7 @@ flowchart LR
 
 **Verification:** blade idle and walk in both accents, pinned, with provenance; the clip audit lists the sword clips and her frame count against one page.
 
-- [ ] **Unit 2: Glow mask pass**
+- [x] **Unit 2: Glow mask pass**
 
 **Goal:** Render a per-frame blade mask and pack it as a fourth sheet with the same rects.
 
@@ -168,7 +168,7 @@ flowchart LR
 
 **Verification:** round-trip reproduces the glow sheet hash; existing atlases unchanged.
 
-- [ ] **Unit 3: Hero identity and the pick flow**
+- [x] **Unit 3: Hero identity and the pick flow**
 
 **Goal:** Give actors a hero, add held Grab, and build join-and-pick at any time with locks and disconnect rules.
 
@@ -200,7 +200,7 @@ flowchart LR
 
 **Verification:** pick scenarios pass; no-title goldens unchanged.
 
-- [ ] **Unit 4: Blade moveset and Guard**
+- [x] **Unit 4: Blade moveset and Guard**
 
 **Goal:** Add her combo, dash strike and Guard as appended states, actor-aware camera margin with a provisional blade value, and teach the bot.
 
@@ -231,7 +231,7 @@ flowchart LR
 
 **Verification:** blade scenarios pass; no-title goldens unchanged.
 
-- [ ] **Unit 5: Game render, glow overlay and her margin**
+- [x] **Unit 5: Game render, glow overlay and her margin**
 
 **Goal:** Draw the blade fighter in both accents with her clip table and glow, show heroes in the HUD, set her camera margin, and move the game tests the render lane could not touch.
 
@@ -257,7 +257,7 @@ flowchart LR
 
 **Verification:** both accents render, programs re-surveyed and committed, missing-state 0.
 
-- [ ] **Unit 6: Full blade clip set**
+- [x] **Unit 6: Full blade clip set**
 
 **Goal:** Render every blade clip in both accents plus the glow mask.
 
@@ -275,7 +275,7 @@ flowchart LR
 
 **Verification:** all blade clips installed in both accents plus glow, with provenance.
 
-- [ ] **Unit 7: Gates, goldens, memory and evidence**
+- [x] **Unit 7: Gates, goldens, memory and evidence**
 
 **Goal:** Re-baseline title-flow runs, add the two-hero run, extend every gate, measure memory once, and capture the blade look set.
 
